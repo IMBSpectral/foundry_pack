@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Neutral placeholder icon. Replace public/icon.svg with the client's own logo. -->
+  <rect width="512" height="512" rx="96" fill="#334155"/>
+  <rect x="136" y="300" width="240" height="56" rx="12" fill="#f8fafc"/>
+  <rect x="176" y="236" width="160" height="64" rx="10" fill="#cbd5e1"/>
+  <rect x="216" y="156" width="80" height="80" rx="10" fill="#f8fafc"/>
+</svg>

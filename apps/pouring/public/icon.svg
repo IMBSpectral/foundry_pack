@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Neutral placeholder icon (a ladle pouring into a mould). Replace public/icon.svg with the client's own logo. -->
+  <rect width="512" height="512" rx="96" fill="#3f3f46"/>
+  <path d="M104 132h176l-24 88a40 40 0 0 1-38 30h-52a40 40 0 0 1-38-30z" fill="none" stroke="#fafafa" stroke-width="26" stroke-linejoin="round"/>
+  <path d="M280 132l84-36" stroke="#fafafa" stroke-width="26" stroke-linecap="round"/>
+  <path d="M196 262c0 34-14 52-14 80" fill="none" stroke="#f97316" stroke-width="22" stroke-linecap="round"/>
+  <rect x="112" y="356" width="288" height="72" rx="14" fill="none" stroke="#fafafa" stroke-width="24"/>
+  <rect x="160" y="378" width="56" height="28" rx="8" fill="#f97316"/>
+</svg>

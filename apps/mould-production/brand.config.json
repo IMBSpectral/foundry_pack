@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Mould Production",
+  "shortName": "Mould Production",
+  "description": "Hourly mould entry, daily goals and escalation alerts.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

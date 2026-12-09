@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Production Planning",
+  "shortName": "Planning",
+  "description": "Customer demand, production orders, the weekly mould schedule, capacity, metal needed and plan vs actual.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

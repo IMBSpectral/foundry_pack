@@ -1,0 +1,116 @@
+{
+  "id": "foundry",
+  "name": "Foundry Suite",
+  "version": "0.1.0",
+  "superAdminsFrom": "SUITE_SUPER_ADMINS (server setting on the suite)",
+  "builder": {
+    "enabled": true,
+    "visibleTo": "superAdmins"
+  },
+  "apps": [
+    {
+      "slug": "product-engineering",
+      "name": "Product & Engineering",
+      "no": "02",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "engineer",
+        "viewer"
+      ],
+      "provides": [
+        "part",
+        "material",
+        "drawing",
+        "customer-part"
+      ]
+    },
+    {
+      "slug": "pattern-tooling",
+      "name": "Pattern & Tooling",
+      "no": "03",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "engineer",
+        "shop",
+        "viewer"
+      ],
+      "provides": [
+        "pattern",
+        "pair-group"
+      ],
+      "reads": [
+        "product-engineering"
+      ]
+    },
+    {
+      "slug": "mould-production",
+      "name": "Mould Production",
+      "standalone": true,
+      "roles": [
+        "admin",
+        "user"
+      ]
+    },
+    {
+      "slug": "heat-production",
+      "name": "Heat Production",
+      "standalone": true,
+      "roles": [
+        "admin",
+        "user"
+      ],
+      "optionalLinks": [
+        "mould-production"
+      ]
+    },
+    {
+      "slug": "production-planning",
+      "name": "Production Planning",
+      "no": "04",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "planner",
+        "viewer"
+      ],
+      "provides": [
+        "production-order",
+        "plan"
+      ],
+      "reads": [
+        "product-engineering",
+        "pattern-tooling",
+        "mould-production",
+        "pouring"
+      ]
+    },
+    {
+      "slug": "pouring",
+      "name": "Pouring & Heat Allocation",
+      "no": "10",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "supervisor",
+        "viewer"
+      ],
+      "provides": [
+        "pour-record"
+      ],
+      "reads": [
+        "pattern-tooling",
+        "heat-production"
+      ]
+    }
+  ]
+}

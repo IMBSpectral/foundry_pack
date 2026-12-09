@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Pouring & Heat Allocation",
+  "shortName": "Pouring",
+  "description": "Which heat pours which moulds: pour records, exceptions, heat reconciliation and estimated pieces.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Pattern & Tooling",
+  "shortName": "Tooling",
+  "description": "Patterns, cavity layouts, pair groups, where each pattern is, repairs and pattern life.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Neutral placeholder icon (a week planner). Replace public/icon.svg with the client's own logo. -->
+  <rect width="512" height="512" rx="96" fill="#1e3a5f"/>
+  <rect x="104" y="120" width="304" height="280" rx="24" fill="none" stroke="#fafafa" stroke-width="26"/>
+  <line x1="104" y1="190" x2="408" y2="190" stroke="#fafafa" stroke-width="26"/>
+  <rect x="150" y="300" width="44" height="62" rx="8" fill="#38bdf8"/>
+  <rect x="234" y="250" width="44" height="112" rx="8" fill="#38bdf8"/>
+  <rect x="318" y="226" width="44" height="136" rx="8" fill="#fbbf24"/>
+</svg>

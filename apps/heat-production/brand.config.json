@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Heat Production",
+  "shortName": "Heat Production",
+  "description": "Log furnace heats, get lining and patching alerts, and explore heat analytics.",
+  "themeColor": "#c2410c",
+  "backgroundColor": "#1c1917",
+  "icon": "/icon.svg"
+}
