@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Quality & NDT",
+  "shortName": "Quality",
+  "description": "Inspection lots: pieces inspected, accepted, rejected and rework, defects, NDT tests and quality release.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

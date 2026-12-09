@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Heat Treatment",
+  "shortName": "Heat Treatment",
+  "description": "Treatment batches: casting lots loaded into a furnace on a recorded cycle, with actual temperatures, times and results.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

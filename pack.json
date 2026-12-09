@@ -9,6 +9,24 @@
   },
   "apps": [
     {
+      "slug": "customer-order",
+      "name": "Customer & Order",
+      "no": "01",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "customer",
+        "sales-order"
+      ],
+      "reads": []
+    },
+    {
       "slug": "product-engineering",
       "name": "Product & Engineering",
       "no": "02",
@@ -49,27 +67,6 @@
       ]
     },
     {
-      "slug": "mould-production",
-      "name": "Mould Production",
-      "standalone": true,
-      "roles": [
-        "admin",
-        "user"
-      ]
-    },
-    {
-      "slug": "heat-production",
-      "name": "Heat Production",
-      "standalone": true,
-      "roles": [
-        "admin",
-        "user"
-      ],
-      "optionalLinks": [
-        "mould-production"
-      ]
-    },
-    {
       "slug": "production-planning",
       "name": "Production Planning",
       "no": "04",
@@ -93,6 +90,90 @@
       ]
     },
     {
+      "slug": "stores",
+      "name": "Raw Material & Stores",
+      "no": "05",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "grn",
+        "material-issue",
+        "material-batch"
+      ],
+      "reads": [
+        "product-engineering"
+      ]
+    },
+    {
+      "slug": "mould-production",
+      "name": "Mould Production",
+      "standalone": true,
+      "roles": [
+        "admin",
+        "user"
+      ],
+      "no": "06"
+    },
+    {
+      "slug": "core-shop",
+      "name": "Core Shop",
+      "no": "07",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "core-batch"
+      ],
+      "reads": [
+        "product-engineering",
+        "pattern-tooling"
+      ]
+    },
+    {
+      "slug": "heat-production",
+      "name": "Heat Production",
+      "standalone": true,
+      "roles": [
+        "admin",
+        "user"
+      ],
+      "optionalLinks": [
+        "mould-production"
+      ],
+      "no": "08"
+    },
+    {
+      "slug": "metallurgy-lab",
+      "name": "Metallurgy & Lab",
+      "no": "09",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "lab-test"
+      ],
+      "reads": [
+        "heat-production",
+        "product-engineering"
+      ]
+    },
+    {
       "slug": "pouring",
       "name": "Pouring & Heat Allocation",
       "no": "10",
@@ -111,6 +192,174 @@
         "pattern-tooling",
         "heat-production"
       ]
+    },
+    {
+      "slug": "shakeout-recovery",
+      "name": "Shakeout & Recovery",
+      "no": "11",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "casting-lot"
+      ],
+      "reads": [
+        "pouring"
+      ]
+    },
+    {
+      "slug": "fettling",
+      "name": "Fettling & Shot Blasting",
+      "no": "12",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "fettling-record"
+      ],
+      "reads": [
+        "shakeout-recovery"
+      ]
+    },
+    {
+      "slug": "heat-treatment",
+      "name": "Heat Treatment",
+      "no": "13",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "treatment-batch"
+      ],
+      "reads": [
+        "shakeout-recovery",
+        "fettling",
+        "product-engineering"
+      ]
+    },
+    {
+      "slug": "quality",
+      "name": "Quality & NDT",
+      "no": "14",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "inspection-lot"
+      ],
+      "reads": [
+        "shakeout-recovery",
+        "fettling",
+        "heat-treatment",
+        "machining",
+        "product-engineering"
+      ]
+    },
+    {
+      "slug": "machining",
+      "name": "Machining & Outsourcing",
+      "no": "15",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "machining-job"
+      ],
+      "reads": [
+        "shakeout-recovery",
+        "fettling",
+        "heat-treatment",
+        "quality",
+        "product-engineering"
+      ]
+    },
+    {
+      "slug": "wip-traceability",
+      "name": "WIP & Traceability",
+      "no": "16",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [],
+      "reads": [
+        "pouring",
+        "shakeout-recovery",
+        "fettling",
+        "heat-treatment",
+        "quality",
+        "machining",
+        "dispatch"
+      ]
+    },
+    {
+      "slug": "dispatch",
+      "name": "Finished Goods & Dispatch",
+      "no": "17",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "fg-lot",
+        "dispatch"
+      ],
+      "reads": [
+        "quality",
+        "customer-order"
+      ]
+    },
+    {
+      "slug": "maintenance",
+      "name": "Maintenance & Utilities",
+      "no": "18",
+      "standalone": true,
+      "kit": true,
+      "roles": [
+        "admin",
+        "manager",
+        "user",
+        "viewer"
+      ],
+      "provides": [
+        "asset",
+        "breakdown",
+        "work-order"
+      ],
+      "reads": []
     }
   ]
 }

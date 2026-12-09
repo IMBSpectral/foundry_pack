@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Neutral placeholder icon (a lathe chuck and cutting tool). Replace public/icon.svg with the client's own logo. -->
+  <rect width="512" height="512" rx="96" fill="#3f3f46"/>
+  <circle cx="200" cy="256" r="112" fill="none" stroke="#fafafa" stroke-width="26"/>
+  <circle cx="200" cy="256" r="34" fill="#fafafa"/>
+  <path d="M200 144v52M200 316v52M88 256h52M260 256h52" stroke="#fafafa" stroke-width="22" stroke-linecap="round"/>
+  <path d="M344 300l72-72 32 32-72 72z" fill="#f97316"/>
+  <path d="M344 300l-24 24" stroke="#f97316" stroke-width="22" stroke-linecap="round"/>
+</svg>

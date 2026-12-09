@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Neutral placeholder icon (a shakeout grid with castings falling through). Replace public/icon.svg with the client's own logo. -->
+  <rect width="512" height="512" rx="96" fill="#3f3f46"/>
+  <rect x="104" y="112" width="304" height="96" rx="14" fill="none" stroke="#fafafa" stroke-width="24"/>
+  <path d="M96 268h320" stroke="#fafafa" stroke-width="22" stroke-linecap="round"/>
+  <path d="M160 268v40M224 268v40M288 268v40M352 268v40" stroke="#fafafa" stroke-width="16" stroke-linecap="round"/>
+  <rect x="150" y="350" width="64" height="64" rx="12" fill="#f97316"/>
+  <rect x="244" y="350" width="64" height="64" rx="12" fill="#f97316"/>
+  <rect x="338" y="350" width="40" height="64" rx="10" fill="#fafafa" opacity="0.6"/>
+</svg>

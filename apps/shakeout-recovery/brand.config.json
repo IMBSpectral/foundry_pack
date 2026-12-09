@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Shakeout & Recovery",
+  "shortName": "Recovery",
+  "description": "Shakeout schedule, casting lots from each pour, recovered and rejected pieces, and estimated against actual recovery.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

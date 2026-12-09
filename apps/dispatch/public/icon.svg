@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Neutral placeholder icon (a loaded truck). Replace public/icon.svg with the client's own logo. -->
+  <rect width="512" height="512" rx="96" fill="#3f3f46"/>
+  <rect x="80" y="160" width="200" height="150" rx="12" fill="none" stroke="#fafafa" stroke-width="24"/>
+  <path d="M280 210h80l52 56v44H280z" fill="none" stroke="#fafafa" stroke-width="24" stroke-linejoin="round"/>
+  <rect x="120" y="196" width="52" height="44" rx="6" fill="#f97316"/>
+  <rect x="188" y="196" width="52" height="44" rx="6" fill="#f97316"/>
+  <circle cx="160" cy="340" r="30" fill="#3f3f46" stroke="#fafafa" stroke-width="20"/>
+  <circle cx="360" cy="340" r="30" fill="#3f3f46" stroke="#fafafa" stroke-width="20"/>
+</svg>

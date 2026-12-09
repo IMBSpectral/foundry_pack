@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Maintenance & Utilities",
+  "shortName": "Maintenance",
+  "description": "Asset register, breakdowns, preventive maintenance work orders, utility meter readings and equipment reliability.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

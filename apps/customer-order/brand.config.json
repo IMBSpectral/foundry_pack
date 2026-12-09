@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Customer & Order",
+  "shortName": "Orders",
+  "description": "Customers, sales orders and their approval, amendments, delivery schedules and what is still to dispatch.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

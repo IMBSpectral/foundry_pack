@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Metallurgy & Lab",
+  "shortName": "Lab",
+  "description": "Heat tests: spectro chemistry, temperature, carbon equivalent and nodularity against the grade, heat approval or hold, mechanical tests and trends.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

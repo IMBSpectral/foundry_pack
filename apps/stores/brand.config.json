@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Raw Material & Stores",
+  "shortName": "Stores",
+  "description": "Suppliers, purchase requests and orders, goods receipt, incoming inspection, material batches, issues to production and stock.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

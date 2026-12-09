@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Neutral placeholder icon (a lab flask with molten sample). Replace public/icon.svg with the client's own logo. -->
+  <rect width="512" height="512" rx="96" fill="#3f3f46"/>
+  <path d="M208 104h96M224 104v112l-104 176a24 24 0 0 0 21 36h230a24 24 0 0 0 21-36L288 216V104" fill="none" stroke="#fafafa" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M168 336h176l32 56H136z" fill="#f97316"/>
+</svg>

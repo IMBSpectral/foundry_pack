@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Neutral placeholder icon (an order sheet with lines and a tick). Replace public/icon.svg with the client's own logo. -->
+  <rect width="512" height="512" rx="96" fill="#3f3f46"/>
+  <rect x="136" y="96" width="240" height="320" rx="20" fill="none" stroke="#fafafa" stroke-width="26"/>
+  <path d="M184 176h144M184 236h144M184 296h80" stroke="#fafafa" stroke-width="22" stroke-linecap="round"/>
+  <circle cx="356" cy="376" r="70" fill="#f97316"/>
+  <path d="M324 376l22 22 42-44" fill="none" stroke="#fafafa" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

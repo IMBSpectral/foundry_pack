@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens. Components read colours from these variables, so the whole
+   app is re-themed by editing this block rather than individual classes. */
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 222 47% 11%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 210 40% 96%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 222 47% 11%;
+    --radius: 0.5rem;
+    /* Chart series, in order (recharts: stroke="hsl(var(--chart-1))"). */
+    --chart-1: 221 83% 53%;
+    --chart-2: 160 60% 40%;
+    --chart-3: 32 95% 52%;
+    --chart-4: 280 65% 58%;
+    --chart-5: 346 77% 55%;
+  }
+
+  .dark {
+    --background: 222 47% 11%;
+    --foreground: 210 40% 98%;
+    --card: 222 47% 11%;
+    --card-foreground: 210 40% 98%;
+    --popover: 222 47% 11%;
+    --popover-foreground: 210 40% 98%;
+    --primary: 210 40% 98%;
+    --primary-foreground: 222 47% 11%;
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 217 33% 17%;
+    --accent-foreground: 210 40% 98%;
+    --destructive: 0 63% 31%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 217 33% 17%;
+    --input: 217 33% 17%;
+    --ring: 213 27% 84%;
+    --chart-1: 217 91% 65%;
+    --chart-2: 160 60% 50%;
+    --chart-3: 32 95% 60%;
+    --chart-4: 280 70% 70%;
+    --chart-5: 346 80% 65%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}
+
+@layer components {
+  /* Frosted glass for floating layers (navbars, sheets, cards over a hero).
+     Put it over colour or an image; it falls back to a solid surface where
+     blur isn't supported or the user asked for less transparency. */
+  .glass {
+    @apply border border-white/20 bg-white/10 shadow-lg backdrop-blur-xl backdrop-saturate-150 dark:border-white/10 dark:bg-white/5;
+  }
+  @supports not (backdrop-filter: blur(1px)) {
+    .glass { @apply bg-card/95; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass { @apply bg-card backdrop-blur-none; }
+  }
+}
+
+/* Packing list: printed with window.print(). Everything else on the page is hidden when printing. */
+.print-only {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  header.sticky,
+  .no-print,
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .packing-list table {
+    page-break-inside: auto;
+  }
+  .packing-list tr {
+    page-break-inside: avoid;
+  }
+}

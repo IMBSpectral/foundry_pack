@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Fettling & Shot Blasting",
+  "shortName": "Fettling",
+  "description": "Fettling and shot blasting against casting lots: pieces in, operations, cleaned and rejected pieces, and lots waiting.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}

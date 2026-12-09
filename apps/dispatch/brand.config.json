@@ -1,0 +1,9 @@
+{
+  "company": "",
+  "appName": "Finished Goods & Dispatch",
+  "shortName": "Dispatch",
+  "description": "Finished goods lots from quality-released pieces, stock by part and location, dispatch notes and packing lists.",
+  "themeColor": "#0f172a",
+  "backgroundColor": "#ffffff",
+  "icon": "/icon.svg"
+}
