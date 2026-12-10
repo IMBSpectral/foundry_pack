@@ -14,7 +14,16 @@ export default async function (_req: Request) {
   const key = process.env.PART_MOULDS_API_KEY;
   if (!source || !key) return json({ error: "The link to the Mould Production app is not set up (MOULD_API_URL, PART_MOULDS_API_KEY)." }, 503);
   try {
-    const r = await fetch(source, { headers: { apikey: anon, "x-api-key": key, ...(origin ? { origin, referer: origin + "/" } : {}) } });
+    // On a PC test setup the address is localhost, which inside the function container is the container: use the PC's IP.
+    let url = source;
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(?=[:/])/.test(url)) {
+      try {
+        const dns = await import("node:dns");
+        const { address } = await dns.promises.lookup("host.docker.internal", { family: 4 });
+        url = url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)/, `$1${address}`);
+      } catch {}
+    }
+    const r = await fetch(url, { headers: { apikey: anon, "x-api-key": key, ...(origin ? { origin, referer: origin + "/" } : {}) } });
     const d: any = await r.json().catch(() => ({}));
     if (!r.ok) return json({ error: d?.error ?? `Mould Production answered ${r.status}` }, 502);
     const map = (p: any) => ({

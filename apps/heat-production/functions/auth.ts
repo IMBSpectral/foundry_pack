@@ -6,6 +6,23 @@ const BASE = process.env.FORGE_CLOUD_URL ?? "";
 const ANON = process.env.FORGE_ANON_KEY ?? "";
 const DOMAIN = "app.local"; // internal accounts only, never a real mailbox
 
+// On a PC test setup the address is localhost, which inside the function container is the container itself:
+// use the PC's IP instead (as summary.ts and the kit do). Server addresses are left alone.
+let basePromise: Promise<string> | null = null;
+function base(): Promise<string> {
+  basePromise ??= (async () => {
+    if (!/^https?:\/\/(localhost|127\.0\.0\.1)(?=[:/])/.test(BASE)) return BASE;
+    try {
+      const dns = await import("node:dns");
+      const { address } = await dns.promises.lookup("host.docker.internal", { family: 4 });
+      return BASE.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)/, `$1${address}`);
+    } catch {
+      return BASE;
+    }
+  })();
+  return basePromise;
+}
+
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json" } });
 class Fail extends Error {
   status: number;
@@ -21,7 +38,7 @@ async function mac(key: string, msg: string) {
 function api(origin: string) {
   const call = async (path: string, init: RequestInit & { token?: string } = {}) => {
     const { token, ...rest } = init;
-    const res = await fetch(BASE + path, {
+    const res = await fetch((await base()) + path, {
       ...rest,
       headers: { apikey: ANON, "content-type": "application/json", ...(origin ? { origin } : {}), ...(token ? { authorization: "Bearer " + token } : {}) },
     });
@@ -62,6 +79,28 @@ export default async function (req: Request, ctx: { user: { id: string; email: s
     };
     const validEmail = (e: string) => /^\S+@\S+\.\S+$/.test(e) && !e.endsWith("@" + DOMAIN);
 
+    // A new install starts with no permissions, so nobody could use any screen. Fill the defaults once, only
+    // when the table is completely empty (an install that has its own rows is never touched). Same page ids
+    // as PAGES in src/lib/auth.tsx; Admins can change them on Users & access.
+    const ensureDefaults = async () => {
+      const have = (await rest("role_permissions?limit=1")).body as any[];
+      if (Array.isArray(have) && have.length) return;
+      const pages = ["entry", "furnaces", "log", "overview", "fa", "hourly", "losses", "parts", "shifts", "users"];
+      const reports = new Set(["overview", "fa", "hourly", "losses", "parts"]);
+      const row = (role: string, page: string, c: number, r: number, u: number, d: number) => ({ id: crypto.randomUUID(), role, page, can_create: c, can_read: r, can_update: u, can_delete: d });
+      const rows: Record<string, unknown>[] = [];
+      for (const pg of pages) {
+        rows.push(row("admin", pg, 1, 1, 1, 1));
+        if (pg === "users") rows.push(row("manager", pg, 0, 1, 0, 0));
+        else rows.push(row("manager", pg, reports.has(pg) ? 0 : 1, 1, reports.has(pg) ? 0 : 1, pg === "log" ? 1 : 0));
+        if (pg === "entry") rows.push(row("supervisor", pg, 1, 1, 1, 0));
+        else if (pg === "furnaces") rows.push(row("supervisor", pg, 0, 1, 1, 0));
+        else if (pg === "users" || pg === "shifts") rows.push(row("supervisor", pg, 0, 0, 0, 0));
+        else rows.push(row("supervisor", pg, 0, 1, 0, 0));
+      }
+      for (const r of rows) await rest("role_permissions", "POST", r);
+    };
+
     if (action === "login") {
       const email = String(b.email ?? "").trim().toLowerCase();
       const password = String(b.password ?? "");
@@ -73,6 +112,19 @@ export default async function (req: Request, ctx: { user: { id: string; email: s
         if (!s.ok) throw new Fail("Could not sign in", 502);
         return json({ token: s.body.token, user: { id: s.body.user.id, email: row.email } });
       }
+      // First start: the Admin login comes from the ADMIN_EMAIL and ADMIN_INITIAL_PASSWORD secrets.
+      const initEmail = String(process.env.ADMIN_EMAIL ?? "").trim().toLowerCase();
+      const initPw = process.env.ADMIN_INITIAL_PASSWORD ?? "";
+      if (initEmail && initPw && email === initEmail && password === initPw) {
+        await ensureDefaults();
+        const id = crypto.randomUUID();
+        const plat = await makePlatform(id);
+        await rest("app_users", "POST", { id, email, name: "Admin", pw_mac: await pwMac(password), plat_email: plat });
+        if (!((await rest("user_roles?email=eq." + enc(email))).body as any[])?.[0]) await rest("user_roles", "POST", { id: crypto.randomUUID(), email, role: "admin" });
+        const s = await call("/auth/login", { method: "POST", body: JSON.stringify({ email: plat, password: await derive(id) }) });
+        if (!s.ok) throw new Fail("Could not sign in", 502);
+        return json({ token: s.body.token, user: { id: s.body.user.id, email } });
+      }
       // First sign-in of an account made before managed logins: check the old password, then adopt it.
       if (!validEmail(email)) throw new Fail("Wrong email or password", 401);
       const old = await call("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
@@ -83,6 +135,40 @@ export default async function (req: Request, ctx: { user: { id: string; email: s
       const s = await call("/auth/login", { method: "POST", body: JSON.stringify({ email: plat, password: await derive(id) }) });
       if (!s.ok) throw new Fail("Could not sign in", 502);
       return json({ token: s.body.token, user: { id: s.body.user.id, email } });
+    }
+
+    // Admin pass-through from the suite: #sso=<token> = base64url(JSON {email, name, aud, exp}) + "." + hex
+    // HMAC-SHA256 with SUITE_SSO_KEY (same format as the kit's auth.sso). Only the suite's admins get a token,
+    // so someone without a login here is added as an Admin on first use.
+    if (action === "sso") {
+      const key = process.env.SUITE_SSO_KEY;
+      if (!key) throw new Fail("Sign-in from the suite isn't set up for this app.", 403);
+      const [payload, sig] = String(b.token ?? "").split(".");
+      if (!payload || !sig || sig !== (await mac(key, payload))) throw new Fail("The suite sign-in link isn't valid.", 401);
+      let p: any;
+      try {
+        p = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+      } catch {
+        throw new Fail("The suite sign-in link isn't valid.", 401);
+      }
+      if (p.aud !== "heat-production") throw new Fail("This suite sign-in link is for another app.", 401);
+      const now = Date.now();
+      if (typeof p.exp !== "number" || p.exp < now || p.exp > now + 5 * 60_000) throw new Fail("The suite sign-in link has expired. Open the app again from the suite.", 401);
+      const email = String(p.email ?? "").trim().toLowerCase();
+      if (!validEmail(email)) throw new Fail("The suite sign-in link isn't valid.", 401);
+      await ensureDefaults();
+      let row = await byEmail(email);
+      if (!row) {
+        const id = crypto.randomUUID();
+        const plat = await makePlatform(id);
+        await rest("app_users", "POST", { id, email, name: String(p.name ?? "").trim().slice(0, 60), pw_mac: await pwMac(crypto.randomUUID() + crypto.randomUUID()), plat_email: plat });
+        row = { id, email, plat_email: plat };
+      }
+      const hasRole = ((await rest("user_roles?email=eq." + enc(email))).body as any[])?.[0];
+      if (!hasRole) await rest("user_roles", "POST", { id: crypto.randomUUID(), email, role: "admin" });
+      const s = await call("/auth/login", { method: "POST", body: JSON.stringify({ email: row.plat_email, password: await derive(row.id) }) });
+      if (!s.ok) throw new Fail("Could not sign in", 502);
+      return json({ token: s.body.token, user: { id: s.body.user.id, email: row.email } });
     }
 
     // Everything below needs a signed-in caller with the right permission on the Users page.

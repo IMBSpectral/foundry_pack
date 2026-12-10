@@ -18,3 +18,6 @@ LOCAL-TEST-LOGINS.txt
 # Local test backends on this PC (keys)
 .local-cloud.json
 .local-suite.env
+
+# local dev server logs
+.vite-*.log

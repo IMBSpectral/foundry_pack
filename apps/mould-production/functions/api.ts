@@ -326,6 +326,42 @@ async function login(secret: string, body: Row) {
   return platform("login", { email: acc.alias, password: await platPw(secret, acc.alias) });
 }
 
+/**
+ * Admin pass-through from the suite: the suite opens this app with #sso=<token>, signed with SUITE_SSO_KEY
+ * (same format as the kit's auth.sso: base64url JSON {email, name, aud, exp} + "." + hex HMAC-SHA256).
+ * A suite admin with no account here gets an Admin account on first use.
+ */
+async function sso(secret: string, body: Row) {
+  const key = process.env.SUITE_SSO_KEY;
+  if (!key) throw fail(403, "Sign-in from the suite isn't set up for this app.");
+  const bad = () => fail(401, "The suite sign-in link isn't valid.");
+  const [payload, sig] = String(body.token ?? "").split(".");
+  if (!payload || !sig || sig !== (await sign(key, payload))) throw bad();
+  let p: Row;
+  try {
+    p = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+  } catch {
+    throw bad();
+  }
+  if (p.aud !== "mould-production") throw fail(401, "This suite sign-in link is for another app.");
+  const now = Date.now();
+  if (typeof p.exp !== "number" || p.exp < now || p.exp > now + 5 * 60_000) throw fail(401, "The suite sign-in link has expired. Open the app again from the suite.");
+  const email = String(p.email ?? "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) throw bad();
+  const { db } = await systemDb(secret);
+  const ek = await emailKey(secret, email);
+  for (const r of (await db("GET", "accounts", `?ek=eq.${ek}`)) as Row[]) {
+    if (r.sig === (await sign(secret, accMsg(r)))) return platform("login", { email: r.alias, password: await platPw(secret, r.alias) });
+  }
+  const pl = await newPlatformAccount(secret);
+  const adb = makeDb(`Bearer ${pl.token}`);
+  const w = await loadWorld(adb, secret);
+  await seed(adb, secret, w);
+  const name = String(p.name ?? "").trim().slice(0, 60) || email.split("@")[0];
+  await createAccount(adb, secret, w, { uid: pl.user.id, alias: pl.alias, email, password: crypto.randomUUID() + crypto.randomUUID(), name, role: "admin" });
+  return { token: pl.token, user: pl.user };
+}
+
 async function handle(action: string, body: Row, user: { id: string; email: string }, secret: string, db: Db, auth: string) {
   const w = await loadWorld(db, secret);
   await seed(db, secret, w);
@@ -884,6 +920,7 @@ export default async function (req: Request, ctx: { user: { id: string; email: s
     const body: Row = req.method === "GET" ? { action: "bootstrap" } : await req.json().catch(() => ({}));
     const action = String(body.action ?? "bootstrap");
     if (action === "auth.login") return json(await login(secret, body));
+    if (action === "auth.sso") return json(await sso(secret, body));
     if (action === "cron") {
       // Scheduled run (every few minutes): checks for missed hours even when nobody has the app open.
       // It only creates alert rows that are due (each exists once) and sends the messages, so calling it is harmless.
