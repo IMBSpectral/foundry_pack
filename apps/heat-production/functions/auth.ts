@@ -84,7 +84,16 @@ export default async function (req: Request, ctx: { user: { id: string; email: s
     // as PAGES in src/lib/auth.tsx; Admins can change them on Users & access.
     const ensureDefaults = async () => {
       const have = (await rest("role_permissions?limit=1")).body as any[];
-      if (Array.isArray(have) && have.length) return;
+      if (Array.isArray(have) && have.length) {
+        // Installs from before the Tonnage page: give each role the same Tonnage access it has to Overview.
+        const ton = (await rest("role_permissions?page=eq.tonnage&limit=1")).body as any[];
+        if (Array.isArray(ton) && !ton.length) {
+          const over = (await rest("role_permissions?page=eq.overview")).body as any[];
+          for (const o of Array.isArray(over) ? over : [])
+            await rest("role_permissions", "POST", { id: crypto.randomUUID(), role: o.role, page: "tonnage", can_create: o.can_create, can_read: o.can_read, can_update: o.can_update, can_delete: o.can_delete });
+        }
+        return;
+      }
       const pages = ["entry", "furnaces", "log", "overview", "fa", "hourly", "losses", "parts", "tonnage", "shifts", "users"];
       const reports = new Set(["overview", "fa", "hourly", "losses", "parts", "tonnage"]);
       const row = (role: string, page: string, c: number, r: number, u: number, d: number) => ({ id: crypto.randomUUID(), role, page, can_create: c, can_read: r, can_update: u, can_delete: d });
@@ -108,6 +117,7 @@ export default async function (req: Request, ctx: { user: { id: string; email: s
       const row = await byEmail(email);
       if (row) {
         if ((await pwMac(password)) !== row.pw_mac) throw new Fail("Wrong email or password", 401);
+        await ensureDefaults(); // adds permission rows for pages added since this install
         const s = await call("/auth/login", { method: "POST", body: JSON.stringify({ email: row.plat_email, password: await derive(row.id) }) });
         if (!s.ok) throw new Fail("Could not sign in", 502);
         return json({ token: s.body.token, user: { id: s.body.user.id, email: row.email } });
