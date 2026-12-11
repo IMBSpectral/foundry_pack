@@ -45,6 +45,7 @@ import {
   type PoStatus,
   type PrStatus,
 } from "./_shared/model.ts";
+import { backdateOn, historicDate } from "./_shared/historic.ts";
 
 /** Grades from Product & Engineering. */
 const GRADES: MasterSpec = { prefix: "PRODUCT", name: "materials", table: "grade_refs", refOf: (r) => String(r.code ?? "") };
@@ -416,8 +417,10 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       return { pr_id: ex.pr_id };
     }
     const today = todayOf(c.settings);
-    const pr_id = await insertWithId(c.db, "purchase_requests", "pr_id", "PRQ", today, { ...fields, status: "open", raised_by: c.me.uid, raised_by_name: c.me.name, created_at: now(), updated_at: now() });
-    await c.audit("pr.create", pr_id, fields);
+    // Historic entry (go-live migration): an Admin may give an earlier request date.
+    const { date, backdated } = historicDate(b.date, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Request date" });
+    const pr_id = await insertWithId(c.db, "purchase_requests", "pr_id", "PRQ", date, { ...fields, status: "open", raised_by: c.me.uid, raised_by_name: c.me.name, created_at: now(), updated_at: now() });
+    await c.audit("pr.create", pr_id, { ...fields, ...(backdated ? { date, backdated: true, entered_on: today } : {}) });
     return { pr_id };
   },
   /** Approve, reject or close a request. */
@@ -464,6 +467,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     const lines = cleanPoLines(b.lines);
     const mats = await materialsMap(c.db);
     const supplies = new Set(s.materials.map(codeKey));
+    let prLatest = "";
     for (const l of lines) {
       const m = mats.get(codeKey(l.material_code));
       if (!m || !m.active) throw fail(400, `${l.material_code} isn't an active material in the master.`);
@@ -473,6 +477,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
         const pr = await one(c.db, "purchase_requests", `?pr_id=eq.${q(l.pr_id)}`);
         if (!pr || pr.material_key !== codeKey(m.code)) throw fail(400, `${l.pr_id} isn't a request for ${m.code}.`);
         if (pr.status !== "approved" && !(pr.status === "ordered" && pr.po_id === b.po_id)) throw fail(400, `${l.pr_id} is ${pr.status}; only approved requests can go on an order.`);
+        if (String(pr.date ?? "") > prLatest) prLatest = String(pr.date);
       }
     }
     const expected_date = b.expected_date ? cleanDate(b.expected_date, "Expected date") : "";
@@ -484,8 +489,11 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       await c.audit("po.update", ex.po_id, { ...fields, lines });
       return { po_id: ex.po_id };
     }
-    const po_id = await insertWithId(c.db, "purchase_orders", "po_id", "PUR", todayOf(c.settings), { ...fields, status: "draft", raised_by: c.me.uid, raised_by_name: c.me.name, created_at: now(), updated_at: now() });
-    await c.audit("po.create", po_id, { ...fields, lines });
+    const today = todayOf(c.settings);
+    // Historic entry (go-live migration): an Admin may give an earlier order date, never before the requests on it.
+    const { date, backdated } = historicDate(b.date, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Order date", notBefore: prLatest || null, notBeforeLabel: "the purchase requests on it" });
+    const po_id = await insertWithId(c.db, "purchase_orders", "po_id", "PUR", date, { ...fields, status: "draft", raised_by: c.me.uid, raised_by_name: c.me.name, created_at: now(), updated_at: now() });
+    await c.audit("po.create", po_id, { ...fields, lines, ...(backdated ? { date, backdated: true, entered_on: today } : {}) });
     return { po_id };
   },
   /** Approve (four-eyes), cancel or close an order. Approving marks its requests as ordered. */
@@ -548,6 +556,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     const date = recordDate(b.date, today);
     const por = await must(c.db, "purchase_orders", "po_id", text(b.po_id, 20), "Order");
     if (por.status !== "approved") throw fail(400, `${por.po_id} is ${por.status}; goods can only be received against an approved order.`);
+    if (backdateOn(c.settings) && por.date && date < String(por.date)) throw fail(400, `The receipt date can't be before ${por.po_id} (${por.date}).`);
     const po = await poWithBalance(c.db, por);
     const mats = await materialsMap(c.db);
     const tol = tolOf(c);
@@ -607,12 +616,15 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     }
     const note = text(b.note, 500);
     if (res.rejected > 0 && !note) throw fail(400, "Say why part of the batch was rejected.");
+    // Historic entry (go-live migration): an Admin may date the stock receipt earlier, never before the GRN.
+    const today = todayOf(c.settings);
+    const { date: receiptDate, backdated } = historicDate(b.date, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Receipt date", notBefore: String(r.date ?? "") || null, notBeforeLabel: "the GRN" });
     // Claim the batch first so two people can't inspect it at once.
     await c.db("PATCH", "batches", `?id=eq.${q(r.id)}&inspection=eq.pending`, { inspection: res.status, accepted_qty: res.accepted, rejected_qty: res.rejected, inspection_note: note, cert_ref: text(b.cert_ref, 60) || r.cert_ref || "", inspected_by: c.me.name, inspected_at: now() });
     const again = await one(c.db, "batches", `?id=eq.${q(r.id)}`);
     if (!again || again.inspected_by !== c.me.name || Number(again.accepted_qty) !== res.accepted) throw fail(409, `${r.batch_id} was just inspected by someone else.`);
-    if (res.accepted > 0) await addMove(c, { date: todayOf(c.settings), kind: "receipt", material_code: r.material_code, batch_id: r.batch_id, qty: res.accepted, ref: r.grn_id, note: `Accepted at inspection` });
-    await c.audit("batches.inspect", r.batch_id, { ...res, note });
+    if (res.accepted > 0) await addMove(c, { date: receiptDate, kind: "receipt", material_code: r.material_code, batch_id: r.batch_id, qty: res.accepted, ref: r.grn_id, note: `Accepted at inspection` });
+    await c.audit("batches.inspect", r.batch_id, { ...res, note, ...(backdated ? { receipt_date: receiptDate, backdated: true, entered_on: today } : {}) });
     return { ok: true, ...res };
   },
 
@@ -790,7 +802,7 @@ export default serve({
     const v = String(value ?? "").trim();
     if (key === "day_start_hour") return String(cleanInt(v, "Day starts at (hour)", 0, 23));
     if (key === "tz") return String(cleanInt(v, "Time zone (minutes from UTC)", -720, 840));
-    if (key === "four_eyes") return v === "1" ? "1" : "0";
+    if (key === "four_eyes" || key === "allow_backdate") return v === "1" ? "1" : "0";
     if (key === "grn_tolerance_pct") return String(cleanInt(v, "Receipt tolerance (%)", 0, 50));
     if (key === "departments" || key === "uoms") {
       const l = parseList(v);

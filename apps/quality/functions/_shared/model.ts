@@ -67,6 +67,8 @@ export const SETTINGS: Record<string, string> = {
   lot_days: "30",
   /** "1": lots must come from Shakeout & Recovery (no typed lots). */
   require_lot_link: "0",
+  /** "1": historic entry for go-live data migration. Admins may give an earlier release date (never before the inspection). */
+  allow_backdate: "0",
 };
 
 export const LIMITS = { pieces: 100_000, defects: 30, ndt: 20, rangeDays: 92 };

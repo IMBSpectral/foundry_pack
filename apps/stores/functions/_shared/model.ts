@@ -32,6 +32,9 @@ export const SETTINGS: Record<string, string> = {
   uoms: "kg, t, nos, L, m, bag",
   /** How much more than ordered a receipt may bring in, in percent of the order line (weighbridge differences). */
   grn_tolerance_pct: "5",
+  /** "1": historic entry for go-live data migration. Admins may back-date purchase requests, purchase orders and
+   *  the stock receipt at inspection (never before the record they depend on). */
+  allow_backdate: "0",
 };
 
 export const CATEGORIES = ["scrap", "pig_iron", "ferro_alloys", "sand", "binder", "consumables", "spares"] as const;

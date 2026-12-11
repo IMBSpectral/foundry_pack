@@ -28,6 +28,9 @@ export const SETTINGS: Record<string, string> = {
   pm_lead_days: "3",
   /** An hours-based plan's work order is made this many running hours before it is due. */
   pm_lead_hours: "24",
+  /** "1": historic entry for go-live data migration. Admins may date work orders earlier (wo.create date, and
+   *  wo.generate / plans.save as_of), never before the record they depend on. */
+  allow_backdate: "0",
 };
 
 export const ASSET_TYPES = ["furnace", "moulding", "core", "shotblast", "treatment", "machine", "utility", "other"] as const;

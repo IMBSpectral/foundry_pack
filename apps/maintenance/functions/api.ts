@@ -54,6 +54,7 @@ import {
   type MeterKind,
   type PlanLike,
 } from "./_shared/model.ts";
+import { backdateOn, historicDate } from "./_shared/historic.ts";
 
 const now = () => new Date().toISOString();
 const cfg = (settings: Record<string, string>) => dayConfig(settings);
@@ -213,8 +214,9 @@ async function settleAsset(db: Db, assetId: string, by: string) {
 
 // ---- preventive work orders ----
 /** Make the work orders that are due now. Safe to run any number of times (one open work order per plan). */
-async function generateDue(db: Db, settings: Record<string, string>, by: string) {
-  const today = todayOf(settings);
+async function generateDue(db: Db, settings: Record<string, string>, by: string, asOf?: string) {
+  // asOf: historic entry only (checked by the caller): make the work orders that were due on that date, dated that date.
+  const today = asOf ?? todayOf(settings);
   const [plans, assets, open] = await Promise.all([all(db, "pm_plans", "?active=eq.1"), all(db, "assets"), all(db, "work_orders", "?status=neq.done&status=neq.cancelled")]);
   const hours = new Map<string, number>();
   const retired = new Set<string>();
@@ -256,9 +258,11 @@ async function generateDue(db: Db, settings: Record<string, string>, by: string)
 }
 
 /** generateDue from a person's request, with the work orders it made written to the audit log. */
-async function generateAudited(c: Ctx, by: string) {
-  const r = await generateDue(c.db, c.settings, by);
-  if (r.made.length) await c.audit("wo.generate", r.made.join(","), { by, date: r.date });
+async function generateAudited(c: Ctx, by: string, asOfIn?: unknown) {
+  const today = todayOf(c.settings);
+  const h = historicDate(asOfIn, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Work order date" });
+  const r = await generateDue(c.db, c.settings, by, h.backdated ? h.date : undefined);
+  if (r.made.length) await c.audit("wo.generate", r.made.join(","), { by, date: r.date, ...(h.backdated ? { backdated: true, entered_on: today } : {}) });
   return r;
 }
 
@@ -485,7 +489,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       if (dup) throw fail(400, `${dup.bd_id} is already open on ${r.asset_id}. Close it or add to it.`);
     }
     const spares = cleanSpares(b.spares);
-    const action = text(b.action, 1000);
+    const action = text(b.action_taken, 1000);
     const date = productionDate(Date.parse(t.start), tz, startHour);
     const row = {
       asset_id: r.asset_id,
@@ -516,7 +520,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     const r = await must(c.db, "breakdowns", "bd_id", text(b.bd_id, 20), "Breakdown");
     if (r.status !== "open") throw fail(400, `${r.bd_id} is already closed.`);
     const end = cleanTimes(isoToLocal(r.start_at, tz), b.end, tz, Date.now(), true).end!;
-    const action = required(b.action, "Action taken", 1000);
+    const action = required(b.action_taken, "Action taken", 1000);
     const causes = causesOf(c.settings);
     const cause = text(b.cause, 60) || r.cause;
     if (cause !== r.cause && causes.length && !causes.includes(cause)) throw fail(400, `Cause must be one of: ${causes.join(", ")}.`);
@@ -541,7 +545,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       date: productionDate(Date.parse(t.start), tz, startHour),
       cause,
       description: required(b.description, "What happened", 1000),
-      action: text(b.action, 1000),
+      action: text(b.action_taken, 1000),
       spares: JSON.stringify(cleanSpares(b.spares)),
       updated_at: now(),
       updated_by: c.me.name,
@@ -590,7 +594,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       await c.db("POST", "pm_plans", "", { ...fields, asset_id: a.asset_id, created_at: now() });
       await c.audit("plans.create", `${a.asset_id} ${p.title}`, p);
     }
-    const made = await generateAudited(c, c.me.name);
+    const made = await generateAudited(c, c.me.name, b.as_of);
     return { ok: true, made: made.made };
   },
 
@@ -630,12 +634,17 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     const checklist = cleanChecklistItems(b.checklist);
     const due_date = b.due_date ? cleanDate(b.due_date, "Due date") : null;
     let bd_id: string | null = null;
+    let bdDate: string | null = null;
     if (text(b.bd_id, 20)) {
       const bd = await must(c.db, "breakdowns", "bd_id", text(b.bd_id, 20), "Breakdown");
       if (bd.asset_id !== a.asset_id) throw fail(400, `${bd.bd_id} is on ${bd.asset_id}, not ${a.asset_id}.`);
       bd_id = bd.bd_id;
+      bdDate = bd.date ? String(bd.date) : null;
     }
-    const wo_id = await insertWithId(c.db, "work_orders", "wo_id", "WO", todayOf(c.settings), {
+    // Historic entry (go-live migration): an Admin may date the work order earlier, never before its breakdown.
+    const today = todayOf(c.settings);
+    const { date: woDate, backdated } = historicDate(b.date, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Work order date", notBefore: bdDate, notBeforeLabel: "the breakdown" });
+    const wo_id = await insertWithId(c.db, "work_orders", "wo_id", "WO", woDate, {
       asset_id: a.asset_id,
       asset_name: a.name,
       bd_id,
@@ -649,7 +658,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       created_at: now(),
       updated_at: now(),
     });
-    await c.audit("wo.create", wo_id, { asset: a.asset_id, title, due_date, bd_id });
+    await c.audit("wo.create", wo_id, { asset: a.asset_id, title, due_date, bd_id, ...(backdated ? { date: woDate, backdated: true, entered_on: today } : {}) });
     return { wo_id };
   },
   /** Start work: the asset is under maintenance (unless it is down with a breakdown). */
@@ -675,6 +684,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     const today = todayOf(c.settings);
     const done_date = b.done_date ? cleanDate(b.done_date, "Done on") : today;
     if (done_date > today) throw fail(400, "Done on can't be in the future.");
+    if (backdateOn(c.settings) && r.date && done_date < String(r.date)) throw fail(400, `Done on can't be before the work order (${r.date}).`);
     const a = await one(c.db, "assets", `?asset_id=eq.${q(r.asset_id)}`);
     const hours_at_done = cleanNum(b.hours_at_done, "Running hours when done", LIMITS.hours, { optional: true, dp: 1 }) ?? num(a?.running_hours);
     const plan = w.plan_id ? await one(c.db, "pm_plans", `?id=eq.${q(w.plan_id)}`) : null;
@@ -698,9 +708,9 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     await c.audit("wo.cancel", r.wo_id, { note });
     return { ok: true };
   },
-  async "wo.generate"(c) {
+  async "wo.generate"(c, b) {
     c.need("maint.edit");
-    return generateAudited(c, c.me.name);
+    return generateAudited(c, c.me.name, b.as_of);
   },
 
   // ---- utilities ----
@@ -880,6 +890,7 @@ export default serve({
     if (key === "day_start_hour") return String(cleanInt(v, "Day starts at (hour)", 0, 23));
     if (key === "tz") return String(cleanInt(v, "Time zone (minutes from UTC)", -720, 840));
     if (key === "pm_lead_days") return String(cleanInt(v, "Make work orders this many days early", 0, 60));
+    if (key === "allow_backdate") return v === "1" ? "1" : "0";
     if (key === "pm_lead_hours") return String(cleanInt(v, "Make work orders this many running hours early", 0, 10_000));
     if (key === "causes" || key === "locations") {
       const l = parseList(v);

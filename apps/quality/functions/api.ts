@@ -59,6 +59,7 @@ import {
   type Stage,
   type StageOutputs,
 } from "./_shared/model.ts";
+import { backdateOn, historicDate } from "./_shared/historic.ts";
 
 /** Approved parts (with routes) from Product & Engineering. */
 const PARTS: MasterSpec = { prefix: "PRODUCT", name: "parts", table: "part_refs", refOf: (r) => String(r.part_no ?? "") };
@@ -406,9 +407,11 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     if (block) throw fail(400, block);
     const note = text(b.note, 500);
     const { tz, startHour } = dayConfig(c.settings);
-    const released_date = productionDate(Date.now(), tz, startHour);
+    const today = productionDate(Date.now(), tz, startHour);
+    // Historic entry (go-live migration): an Admin may release on an earlier date, never before the inspection.
+    const { date: released_date, backdated } = historicDate(b.released_date, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Release date", notBefore: i.date, notBeforeLabel: "the inspection" });
     await c.db("PATCH", "inspections", `?id=eq.${q(r.id)}`, { status: "released", released_by: c.me.name, released_by_uid: c.me.uid, released_at: now(), released_date, release_note: note });
-    await c.audit("inspections.release", i.inspection_id, { disposition: i.disposition, accepted: i.accepted, rejected: i.rejected, rework: i.rework, note, released_date });
+    await c.audit("inspections.release", i.inspection_id, { disposition: i.disposition, accepted: i.accepted, rejected: i.rejected, rework: i.rework, note, released_date, ...(backdated ? { backdated: true, entered_on: today } : {}) });
     return { ok: true };
   },
 
@@ -488,7 +491,7 @@ const read: Record<string, (c: SysCtx, p: URLSearchParams) => Promise<unknown>> 
     const d = await fgTaken();
     if (d.state.connected && !d.taken) throw fail(503, `Finished Goods & Dispatch couldn't be reached (${d.state.error}), so the pieces already taken aren't known. Try again.`);
     return rows
-      .map((i) => ({ inspection_id: i.inspection_id, lot_id: i.lot_id, part_no: i.part_no, accepted: countedAccepted(i), taken: d.taken?.get(codeKey(i.inspection_id)) ?? 0 }))
+      .map((i) => ({ inspection_id: i.inspection_id, lot_id: i.lot_id, part_no: i.part_no, accepted: countedAccepted(i), taken: d.taken?.get(codeKey(i.inspection_id)) ?? 0, released_date: i.released_date ?? null }))
       .filter((r) => r.accepted > r.taken)
       .sort((a, b) => a.inspection_id.localeCompare(b.inspection_id));
   },
@@ -534,7 +537,7 @@ export default serve({
     if (key === "day_start_hour") return String(cleanInt(v, "Day starts at (hour)", 0, 23));
     if (key === "tz") return String(cleanInt(v, "Time zone (minutes from UTC)", -720, 840));
     if (key === "lot_days") return String(cleanInt(v, "Days of casting lots to look at", 1, 92));
-    if (key === "four_eyes" || key === "require_lot_link") return v === "1" ? "1" : "0";
+    if (key === "four_eyes" || key === "require_lot_link" || key === "allow_backdate") return v === "1" ? "1" : "0";
     if (key === "fg_stages") {
       const l = parseList(String(v ?? ""));
       const bad = l.filter((s) => !isStage(s));

@@ -7,6 +7,9 @@ import { Badge, Button, Card, ErrorText, Field, Input, Modal, Select, Table, Tex
 import { addDays, isoToLocal, toCsv } from "@/lib/model";
 import { download, fmtLocal, fmtMin, nowLocal, RangeBar, sparesText, SparesEditor, typeLabel, useOptions, usePlant, type Asset, type Breakdown, type Rel } from "./common";
 
+/** "action" is the name of the API call itself, so the action taken travels as action_taken. */
+const wire = <T extends { action: string }>({ action, ...rest }: T) => ({ ...rest, action_taken: action });
+
 type SpareIn = { item: string; qty: string; uom: string };
 const sparesIn = (b?: Breakdown): SpareIn[] => (b?.spares ?? []).map((s) => ({ item: s.item, qty: String(s.qty), uom: s.uom }));
 
@@ -42,10 +45,10 @@ export function BreakdownForm({ open, onClose, onSaved, assetId, bd }: { open: b
             onClick={() =>
               void save.run(async () => {
                 if (bd) {
-                  await api("bd.update", { bd_id: bd.bd_id, ...v, spares });
+                  await api("bd.update", { bd_id: bd.bd_id, ...wire(v), spares });
                   toast.success(`${bd.bd_id} saved`);
                 } else {
-                  const r = await api<{ bd_id: string }>("bd.open", { ...v, spares });
+                  const r = await api<{ bd_id: string }>("bd.open", { ...wire(v), spares });
                   toast.success(v.end ? `${r.bd_id} recorded` : `${r.bd_id} open: the asset is marked down`);
                 }
                 onSaved();
@@ -109,7 +112,7 @@ export function CloseForm({ bd, onClose, onSaved }: { bd?: Breakdown; onClose: (
       footer={
         <>
           <Button tone="outline" onClick={onClose}>Cancel</Button>
-          <Button disabled={save.busy} onClick={() => void save.run(async () => { const r = await api<{ minutes: number }>("bd.close", { bd_id: bd!.bd_id, ...v, spares }); toast.success(`${bd!.bd_id} closed: ${fmtMin(r.minutes)} down`); onSaved(); })}>
+          <Button disabled={save.busy} onClick={() => void save.run(async () => { const r = await api<{ minutes: number }>("bd.close", { bd_id: bd!.bd_id, ...wire(v), spares }); toast.success(`${bd!.bd_id} closed: ${fmtMin(r.minutes)} down`); onSaved(); })}>
             Close breakdown
           </Button>
         </>

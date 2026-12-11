@@ -41,6 +41,8 @@ export const SETTINGS: Record<string, string> = {
   allow_over_dispatch: "0",
   /** "1": an invoice number and date are needed before goods are dispatched. */
   require_invoice: "1",
+  /** "1": historic entry for go-live data migration. Admins may back-date FG receipts (past the 31-day limit) and dispatch notes. */
+  allow_backdate: "0",
 };
 
 export const LIMITS = { pieces: 1_000_000, lines: 50, picks: 50, rangeDays: 92, listDays: 366 };

@@ -40,6 +40,7 @@ import {
   type OrderLine,
   type ScheduleEntry,
 } from "./_shared/model.ts";
+import { backdateOn, historicDate } from "./_shared/historic.ts";
 
 const SPEC: RevSpec = { table: "orders", revTable: "order_revisions", keyCol: "order_key", refCol: "order_id", fields: ORDER_FIELDS, jsonFields: ORDER_JSON_FIELDS, auditPrefix: "orders" };
 /** Approved parts from Product & Engineering. */
@@ -281,13 +282,16 @@ async function checkAgainstProgress(c: Ctx, r: Row, d: OrderData) {
   }
 }
 
-async function createOrder(c: Ctx, d: OrderData, note: string) {
-  const date = todayOf(c.settings);
+async function createOrder(c: Ctx, d: OrderData, note: string, orderDate?: unknown) {
+  const today = todayOf(c.settings);
+  // Historic entry (go-live migration): an Admin may give an earlier order date; the SO number takes that date's year.
+  const { date, backdated } = historicDate(orderDate, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Order date" });
   for (let tries = 0; ; tries++) {
     const ids = (await all(c.db, "orders", `?order_id=like.${q(`SO-${date.slice(0, 4)}-%`)}`)).map((r) => String(r.order_id));
     const order_id = nextOrderId(date, ids);
     try {
       await createRecord(c, SPEC, codeKey(order_id), order_id, d as unknown as Row, { order_id, order_date: date, created_by: c.me.name }, note);
+      if (backdated) await c.audit("orders.backdated", order_id, { order_date: date, entered_on: today });
       return order_id;
     } catch (e) {
       if (tries >= 3) throw e; // someone else took the same number: try the next one
@@ -463,7 +467,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
   async "orders.create"(c, b) {
     c.need("orders.edit");
     const d = await cleanOrder(c, b, null);
-    const order_id = await createOrder(c, d, text(b.note, 300) || "New order");
+    const order_id = await createOrder(c, d, text(b.note, 300) || "New order", b.order_date);
     return { order_id };
   },
 
@@ -673,7 +677,7 @@ export default serve({
     const v = String(value ?? "").trim();
     if (key === "day_start_hour") return String(cleanInt(v, "Day starts at (hour)", 0, 23));
     if (key === "tz") return String(cleanInt(v, "Time zone (minutes from UTC)", -720, 840));
-    if (key === "four_eyes" || key === "require_part_link") return v === "1" ? "1" : "0";
+    if (key === "four_eyes" || key === "require_part_link" || key === "allow_backdate") return v === "1" ? "1" : "0";
     if (key === "rev_scheme") {
       if (v !== "letters" && v !== "numbers") throw fail(400, "Amendments are numbered with letters or numbers.");
       return v;

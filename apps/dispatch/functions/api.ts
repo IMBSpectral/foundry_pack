@@ -34,6 +34,7 @@ import {
   type OpenLine,
   type Pick,
 } from "./_shared/model.ts";
+import { canBackdate, historicDate, backdateOn } from "./_shared/historic.ts";
 
 /** Customers from Customer & Order. */
 const CUSTOMERS: MasterSpec = { prefix: "CUSTOMER", name: "customers", table: "customer_refs", refOf: (r) => String(r.customer_id ?? "") };
@@ -46,14 +47,14 @@ const todayOf = (settings: Record<string, string>) => {
 const linked = (prefix: string) => !!process.env[`${prefix}_URL`] && !!process.env[`${prefix}_READ_KEY`];
 
 // ---- links ----
-type QualityRow = { inspection_id: string; lot_id: string; part_no: string; accepted: number; taken: number };
+type QualityRow = { inspection_id: string; lot_id: string; part_no: string; accepted: number; taken: number; released_date: string | null };
 /** Accepted pieces from Quality. rows is null when Quality isn't connected. */
 async function qualityAccepted(): Promise<{ rows: QualityRow[] | null; error: string | null }> {
   if (!linked("QUALITY")) return { rows: null, error: null };
   try {
     const list = await readModule<Row[]>("QUALITY", "accepted_available");
     return {
-      rows: (Array.isArray(list) ? list : []).map((r) => ({ inspection_id: String(r.inspection_id ?? ""), lot_id: String(r.lot_id ?? ""), part_no: String(r.part_no ?? ""), accepted: Number(r.accepted) || 0, taken: Number(r.taken) || 0 })).filter((r) => r.inspection_id && r.part_no),
+      rows: (Array.isArray(list) ? list : []).map((r) => ({ inspection_id: String(r.inspection_id ?? ""), lot_id: String(r.lot_id ?? ""), part_no: String(r.part_no ?? ""), accepted: Number(r.accepted) || 0, taken: Number(r.taken) || 0, released_date: /^\d{4}-\d{2}-\d{2}$/.test(String(r.released_date ?? "")) ? String(r.released_date) : null })).filter((r) => r.inspection_id && r.part_no),
       error: null,
     };
   } catch (e: any) {
@@ -335,7 +336,8 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
     const today = todayOf(c.settings);
     const date = b.date ? cleanDate(b.date, "Receipt date") : today;
     if (date > today) throw fail(400, "The receipt date can't be in the future.");
-    if (daysBetween(date, today) > 31) throw fail(400, "The receipt date can be at most 31 days back.");
+    const historic = daysBetween(date, today) > 31;
+    if (historic && !canBackdate(c.settings, c.isAdmin)) throw fail(400, "The receipt date can be at most 31 days back.");
     const pieces = cleanInt(b.pieces, "Pieces received", 1, LIMITS.pieces) as number;
     const location = cleanLocation(c, b.location);
     const bin = text(b.bin, 30);
@@ -347,6 +349,8 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       if (quality.error) throw fail(400, `Quality couldn't be reached, so the accepted pieces can't be checked: ${quality.error}`);
       const hit = quality.rows!.find((r) => codeKey(r.inspection_id) === codeKey(inspection_id));
       if (!hit) throw fail(400, `${inspection_id} has no accepted pieces waiting in Quality.`);
+      // Historic entry: a receipt can't be dated before Quality released the pieces.
+      if (backdateOn(c.settings) && hit.released_date && date < hit.released_date) throw fail(400, `The receipt date can't be before ${hit.inspection_id} was released (${hit.released_date}).`);
       const room = receivable(hit.accepted, hit.taken, await ownReceived(c.db, hit.inspection_id));
       if (pieces > room) throw fail(400, `${hit.inspection_id} has only ${room} accepted piece(s) left to receive (accepted ${hit.accepted}, already taken ${Math.max(hit.taken, hit.accepted - room)}).`);
       row = { part_no: hit.part_no, part_key: codeKey(hit.part_no), inspection_id: hit.inspection_id, casting_lot_id: hit.lot_id || null, from_quality: 1 };
@@ -361,7 +365,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       const fg_lot_id = nextFgLotId(date, ids);
       try {
         await c.db("POST", "fg_lots", "", { ...row, fg_lot_id, date, received: pieces, location, bin, notes, status: "ok", created_at: now(), created_by: c.me.name, updated_at: now(), updated_by: c.me.name });
-        await c.audit("fg.receive", fg_lot_id, { ...row, pieces, location, bin, date });
+        await c.audit("fg.receive", fg_lot_id, { ...row, pieces, location, bin, date, ...(historic ? { backdated: true, entered_on: today } : {}) });
         return { fg_lot_id };
       } catch (e) {
         if (tries >= 3) throw e; // someone else took the same number: try the next one
@@ -505,7 +509,8 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
   /** A new dispatch note (draft). The customer comes from Customer & Order when it's connected. */
   async "dispatch.create"(c, b) {
     c.need("dispatch.edit");
-    const date = todayOf(c.settings);
+    const today = todayOf(c.settings);
+    const { date, backdated } = historicDate(b.date, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Dispatch date" });
     const cust = await resolveCustomer(c, b);
     const t = cleanTransport(c, b);
     for (let tries = 0; ; tries++) {
@@ -513,7 +518,7 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
       const dispatch_id = nextDispatchId(date, ids);
       try {
         await c.db("POST", "dispatches", "", { dispatch_id, date, status: "draft", ...cust, ...t, created_at: now(), created_by: c.me.name, updated_at: now(), updated_by: c.me.name });
-        await c.audit("dispatch.create", dispatch_id, { ...cust, ...t });
+        await c.audit("dispatch.create", dispatch_id, { ...cust, ...t, ...(backdated ? { date, backdated: true, entered_on: today } : {}) });
         return { dispatch_id };
       } catch (e) {
         if (tries >= 3) throw e;
@@ -656,12 +661,17 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
         }
       }
     }
-    const date = todayOf(c.settings);
+    // Historic entry: an Admin may confirm with an earlier date, never before the note or any FG lot it picks.
+    const today = todayOf(c.settings);
+    const pickedIds = new Set(dn.lines.flatMap((l) => l.picks.map((p) => p.fg_lot_id)));
+    const latestLot = (await all(c.db, "fg_lots")).filter((l) => pickedIds.has(l.fg_lot_id)).map((l) => String(l.date)).sort().pop() ?? null;
+    const notBefore = [String(r.date ?? ""), latestLot ?? ""].sort().pop() || null;
+    const { date, backdated } = historicDate(b.date, { today, allowed: backdateOn(c.settings), isAdmin: c.isAdmin, label: "Dispatch date", notBefore, notBeforeLabel: "the note or the FG lots it picks" });
     const f = `?dispatch_id=eq.${q(r.dispatch_id)}`;
     await c.db("PATCH", "dispatches", `?id=eq.${q(r.id)}`, { status: "dispatched", date, dispatched_at: now(), dispatched_by: c.me.name, updated_at: now(), updated_by: c.me.name });
     await c.db("PATCH", "dispatch_lines", f, { status: "dispatched", date });
     await c.db("PATCH", "dispatch_picks", f, { status: "dispatched", date });
-    await c.audit("dispatch.confirm", r.dispatch_id, { date, pieces: dn.pieces, lines: dn.lines.map((l) => ({ part_no: l.part_no, pieces: l.pieces, order_id: l.order_id, order_line: l.order_line, picks: l.picks })), vehicle_no: dn.vehicle_no, invoice_no: dn.invoice_no, order_check: orderCheck });
+    await c.audit("dispatch.confirm", r.dispatch_id, { date, pieces: dn.pieces, lines: dn.lines.map((l) => ({ part_no: l.part_no, pieces: l.pieces, order_id: l.order_id, order_line: l.order_line, picks: l.picks })), vehicle_no: dn.vehicle_no, invoice_no: dn.invoice_no, order_check: orderCheck, ...(backdated ? { backdated: true, entered_on: today } : {}) });
     return { ok: true, date };
   },
 
@@ -791,7 +801,7 @@ export default serve({
     const v = String(value ?? "").trim();
     if (key === "day_start_hour") return String(cleanInt(v, "Day starts at (hour)", 0, 23));
     if (key === "tz") return String(cleanInt(v, "Time zone (minutes from UTC)", -720, 840));
-    if (["four_eyes", "require_quality_link", "require_order_link", "allow_over_dispatch", "require_invoice"].includes(key)) return v === "1" ? "1" : "0";
+    if (["four_eyes", "require_quality_link", "require_order_link", "allow_over_dispatch", "require_invoice", "allow_backdate"].includes(key)) return v === "1" ? "1" : "0";
     if (key === "locations" || key === "adjust_reasons") {
       const l = parseList(v);
       if (!l.length) throw fail(400, key === "locations" ? "Keep at least one location." : "Keep at least one adjustment reason.");

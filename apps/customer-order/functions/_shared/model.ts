@@ -36,6 +36,8 @@ export const SETTINGS: Record<string, string> = {
   /** Lines due within this many days show as "due soon". */
   due_soon_days: "7",
   currency: "INR",
+  /** "1": historic entry for go-live data migration. Admins may enter an order with an earlier order date. */
+  allow_backdate: "0",
 };
 
 export const LIMITS = { qty: 1_000_000, price: 100_000_000, lines: 200, contacts: 10, importRows: 1000, rangeDays: 92 };
