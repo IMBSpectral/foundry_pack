@@ -1,7 +1,9 @@
 // Pure logic for the owner dashboard (EC2) and the read API v1. No database or network here, so it can be tested.
 // Moulds are split between parts with the same rules as aggregatePartMoulds (recorded part_split wins,
 // otherwise an equal split with the remainder to the first part), because it is used for every split below.
+// Parts of one pair (pairing.ts) each get the hour's full mould count.
 import { aggregatePartMoulds } from "./partmoulds.ts";
+import { pairMap, pairTotals, partKey, type Pairing } from "./pairing.ts";
 import { productionDate, slotEndMs, slotLabel } from "./shifts.ts";
 
 type Row = Record<string, any>;
@@ -14,6 +16,8 @@ export interface MouldFacts {
   moulds_today: number;
   moulds_by_hour: { key: string; value: number }[];
   moulds_by_part: { key: string; value: number }[];
+  /** Only when the pairing is known: moulds made with each pair running together, pieces when every cavity is known. */
+  moulds_by_pair?: { key: string; value: number; pieces?: number }[];
 }
 export interface MouldEc2 { asOf: string; kpis: Kpi[]; alerts: Ec2Alert[]; facts: MouldFacts }
 
@@ -49,19 +53,53 @@ export function datesInRange(from: string, to: string): string[] {
   return out;
 }
 
-/** Moulds per production date and part number, sorted by date then part. Parts with no moulds are left out. */
-export function mouldsByDayPart(rows: Row[]): { date: string; part_no: string; moulds: number }[] {
-  const byDate = new Map<string, Row[]>();
+function byDate(rows: Row[]): Map<string, Row[]> {
+  const m = new Map<string, Row[]>();
   for (const r of rows) {
     const d = String(r.date ?? "");
     if (!d) continue;
-    (byDate.get(d) ?? byDate.set(d, []).get(d)!).push(r);
+    (m.get(d) ?? m.set(d, []).get(d)!).push(r);
   }
+  return m;
+}
+
+/**
+ * Moulds per production date and part number, sorted by date then part. Parts with no moulds are left out.
+ * With a pairing, each part of a pair gets the full moulds of the hours the pair ran together (never add them up).
+ */
+export function mouldsByDayPart(rows: Row[], pairing?: Pairing): { date: string; part_no: string; moulds: number }[] {
+  const pairOf = pairing ? pairMap(pairing) : undefined;
   const out: { date: string; part_no: string; moulds: number }[] = [];
-  for (const [date, rs] of byDate) {
-    for (const a of aggregatePartMoulds(rs)) if (a.total_moulds > 0) out.push({ date, part_no: a.part_no, moulds: a.total_moulds });
+  for (const [date, rs] of byDate(rows)) {
+    for (const a of aggregatePartMoulds(rs, pairOf)) if (a.total_moulds > 0) out.push({ date, part_no: a.part_no, moulds: a.total_moulds });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.part_no.localeCompare(b.part_no));
+}
+
+export interface DayPair {
+  date: string;
+  pair_code: string;
+  source: "pattern" | "local";
+  /** Moulds made with the whole pair running together that day. */
+  moulds: number;
+  /** moulds x pieces per mould of the pair; null when a cavity is unknown. */
+  estimated_pieces: number | null;
+  /** Each part's moulds that day over every hour it ran, and moulds x its cavities. */
+  parts: { part_no: string; cavities: number | null; moulds: number; estimated_pieces: number | null }[];
+}
+
+/** Moulds per production date and pair (only days the pair ran together), with estimated pieces per part. */
+export function mouldsByDayPair(rows: Row[], pairing: Pairing): DayPair[] {
+  const pairOf = pairMap(pairing);
+  const out: DayPair[] = [];
+  for (const [date, rs] of byDate(rows)) {
+    const per = new Map(aggregatePartMoulds(rs, pairOf).map((a) => [partKey(a.part_no), a.total_moulds]));
+    for (const t of pairTotals(rs, pairing, per)) {
+      if (t.moulds <= 0) continue;
+      out.push({ date, pair_code: t.pair_code, source: t.source, moulds: t.moulds, estimated_pieces: t.pair_pieces, parts: t.parts.map((x) => ({ part_no: x.part_no, cavities: x.cavity, moulds: x.moulds, estimated_pieces: x.estimated_pieces })) });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.pair_code.localeCompare(b.pair_code));
 }
 
 /** Moulds in each of the 24 hours of one production day (slot 0 = 07:00–08:00). */
@@ -91,6 +129,8 @@ export function buildMouldEc2(o: {
   goLiveMs: number;
   weekOff: boolean;
   rows: Row[];
+  /** Part pairing; left out when it could not be worked out. */
+  pairing?: Pairing;
 }): MouldEc2 {
   const date = productionDate(o.nowMs, o.tz);
   const rows = o.rows.filter((r) => String(r.date) === date);
@@ -147,15 +187,21 @@ export function buildMouldEc2(o: {
   // Hours of the day so far: every closed hour plus any hour already entered, in production-day order.
   const last = Math.max(closed.length ? closed[closed.length - 1] : -1, ...[...entered]);
   const byHour = hours.slice(0, last + 1).map((h) => ({ key: hourKey(h.slot), value: h.moulds }));
-  const byPart = aggregatePartMoulds(rows)
+  const pairOf = o.pairing ? pairMap(o.pairing) : undefined;
+  const perPart = aggregatePartMoulds(rows, pairOf);
+  const byPart = perPart
     .filter((a) => a.total_moulds > 0)
     .map((a) => ({ key: a.part_no, value: a.total_moulds }))
     .sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
 
-  return {
-    asOf: new Date(o.nowMs).toISOString(),
-    kpis,
-    alerts,
-    facts: { date, moulds_today: mouldsToday, moulds_by_hour: byHour, moulds_by_part: byPart },
-  };
+  const facts: MouldFacts = { date, moulds_today: mouldsToday, moulds_by_hour: byHour, moulds_by_part: byPart };
+  if (o.pairing) {
+    const per = new Map(perPart.map((a) => [partKey(a.part_no), a.total_moulds]));
+    facts.moulds_by_pair = pairTotals(rows, o.pairing, per)
+      .filter((t) => t.moulds > 0)
+      .slice(0, 200)
+      .map((t) => (t.pair_pieces === null ? { key: t.pair_code, value: t.moulds } : { key: t.pair_code, value: t.moulds, pieces: t.pair_pieces }));
+  }
+
+  return { asOf: new Date(o.nowMs).toISOString(), kpis, alerts, facts };
 }

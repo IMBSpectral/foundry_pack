@@ -8,8 +8,16 @@ type Entry = Parameters<typeof aggregatePartMoulds>[0][number];
 const COLORS = ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5"];
 const tip = { backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 };
 
-export default function PartAnalysis({ entries, totals, onPick }: { entries: Entry[]; totals: PartTotal[]; onPick: (partNo: string) => void }) {
-  const grand = totals.reduce((a, r) => a + r.total_moulds, 0);
+/** Moulds of the hours that name a part number, each hour once. */
+export function mouldsWithParts(entries: Entry[]): number {
+  let t = 0;
+  for (const e of entries) if (String(e.part_no ?? "").split(" | ").some((x) => x.trim())) t += Math.max(0, Number(e.moulds) || 0);
+  return t;
+}
+
+export default function PartAnalysis({ entries, totals, pairOf, onPick }: { entries: Entry[]; totals: PartTotal[]; pairOf?: Map<string, string>; onPick: (partNo: string) => void }) {
+  // Each hour once: the parts of a pair share their moulds, so their totals are not added up.
+  const grand = useMemo(() => mouldsWithParts(entries), [entries]);
   const sorted = useMemo(() => [...totals].sort((a, b) => b.total_moulds - a.total_moulds), [totals]);
   const top = sorted.slice(0, 10).map((r) => ({ part: r.part_no, moulds: r.total_moulds, rate: r.hours_run ? Math.round((r.total_moulds / r.hours_run) * 10) / 10 : 0 }));
   const top5 = sorted.slice(0, 5).map((r) => r.part_no);
@@ -23,18 +31,18 @@ export default function PartAnalysis({ entries, totals, onPick }: { entries: Ent
       if (grand && run / grand >= 0.8) break;
     }
     const top3 = sorted.slice(0, 3).reduce((a, r) => a + r.total_moulds, 0);
-    return { n80, top3: grand ? (top3 / grand) * 100 : 0 };
+    return { n80, top3: grand ? Math.min(100, (top3 / grand) * 100) : 0 };
   }, [sorted, grand]);
 
   const trend = useMemo(() => {
     const dates = Array.from(new Set(entries.map((e) => e.date))).sort();
     return dates.map((d) => {
-      const day = aggregatePartMoulds(entries.filter((e) => e.date === d));
+      const day = aggregatePartMoulds(entries.filter((e) => e.date === d), pairOf);
       const row: Record<string, string | number> = { date: d.slice(5) };
       for (const p of top5) row[p] = day.find((x) => x.part_no === p)?.total_moulds ?? 0;
       return row;
     });
-  }, [entries, top5.join("|")]);
+  }, [entries, top5.join("|"), pairOf]);
 
   if (!totals.length) return null;
 

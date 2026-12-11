@@ -6,10 +6,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useOps } from "@/lib/ops";
 import { selectCls } from "@/components/ops/HourlyEntry";
-import PartAnalysis from "@/components/ops/PartAnalysis";
+import PartAnalysis, { mouldsWithParts } from "@/components/ops/PartAnalysis";
 import { aggregatePartMoulds, type PartTotal } from "../../../functions/_shared/partmoulds";
-import { estimatePieces, type CavityInfo, type LinkState } from "../../../functions/_shared/linked";
-import { api } from "@/lib/api";
+import { partKey } from "../../../functions/_shared/pairing";
+import { usePairing } from "@/lib/pairing";
 
 type Key = keyof PartTotal | "avg";
 const COLS: { key: Key; label: string; num?: boolean }[] = [
@@ -34,17 +34,20 @@ export default function PartTotals() {
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "total_moulds", dir: -1 });
   const [pageSize, setPageSize] = useState(25);
   const [page, setPage] = useState(0);
-  // Linked to Pattern & Tooling: cavities per mould give an estimate of pieces (moulds × cavities).
-  const [cav, setCav] = useState<{ pattern: LinkState; cavities: Record<string, CavityInfo> }>();
-  useEffect(() => {
-    api<{ pattern: LinkState; cavities: Record<string, CavityInfo> }>("patterns.cavities").then(setCav, () => {});
-  }, []);
-  const linked = !!cav?.pattern.linked && !cav.pattern.error;
-  const est = (r: PartTotal) => (linked ? estimatePieces(r.part_no, r.total_moulds, cav!.cavities) : null);
+  // Cavities per mould (Pattern & Tooling's approved layout, else Part pairing) give an estimate of pieces.
+  // Parts of one pair each count the full moulds of the hours they ran together.
+  const pair = usePairing();
+  const info = useMemo(() => new Map(pair.pairing.parts.map((p) => [partKey(p.part_no), p])), [pair.pairing]);
+  const linked = pair.cavities.size > 0;
+  const est = (r: PartTotal) => {
+    const c = pair.cavities.get(partKey(r.part_no));
+    return c ? r.total_moulds * c : null;
+  };
 
   const scoped = useMemo(() => ops.entries.filter((e) => (!from || e.date >= from) && (!to || e.date <= to)), [ops.entries, from, to]);
-  const all = useMemo(() => aggregatePartMoulds(scoped), [scoped]);
-  const grand = all.reduce((a, r) => a + r.total_moulds, 0);
+  const all = useMemo(() => aggregatePartMoulds(scoped, pair.pairOf), [scoped, pair.pairOf]);
+  // Moulds of the hours with a part, counted once (paired parts share their moulds, so part totals are not added up).
+  const grand = useMemo(() => mouldsWithParts(scoped), [scoped]);
   const estTotal = linked ? all.reduce((a, r) => a + (est(r) ?? 0), 0) : 0;
 
   const rows = useMemo(() => {
@@ -83,9 +86,9 @@ export default function PartTotals() {
     <div className="space-y-4">
       <div>
         <h2 className="text-xl font-semibold tracking-tight">Moulds per part number</h2>
-        <p className="text-sm text-muted-foreground">Built from the hourly entries operators saved. When an hour has several parts, the moulds entered per part are used; older entries are split equally.</p>
+        <p className="text-sm text-muted-foreground">Built from the hourly entries operators saved. When an hour has several parts, the moulds entered per part are used; parts of one pair each count every mould of the pair; older entries are split equally.</p>
       </div>
-      {cav?.pattern.linked && cav.pattern.error && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">Pattern & Tooling couldn't be reached ({cav.pattern.error}), so estimated pieces aren't shown.</p>}
+      {pair.pattern.linked && pair.pattern.error && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">Pattern & Tooling couldn't be reached ({pair.pattern.error}), so only this app's own pairing and cavities are used.</p>}
       <div className={"grid gap-3 " + (linked ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
         <Card className="p-4"><p className="text-xs text-muted-foreground">Part numbers with moulds</p><p className="text-2xl font-semibold tabular-nums">{all.length}</p></Card>
         <Card className="p-4"><p className="text-xs text-muted-foreground">Total moulds</p><p className="text-2xl font-semibold tabular-nums">{grand.toLocaleString()}</p></Card>
@@ -109,7 +112,7 @@ export default function PartTotals() {
         </div>
         <Button variant="outline" onClick={exportCsv} disabled={!rows.length}><Download className="mr-1.5 h-4 w-4" />Export CSV</Button>
       </div>
-      <PartAnalysis entries={scoped} totals={all} onPick={setQ} />
+      <PartAnalysis entries={scoped} totals={all} pairOf={pair.pairOf} onPick={setQ} />
       <Card className="overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
@@ -122,7 +125,7 @@ export default function PartTotals() {
                   </button>
                 </th>
               ))}
-              {linked && <th className="p-3" title="Moulds × cavities per mould from the approved layout in Pattern & Tooling. Not a count of good castings.">Est. pieces*</th>}
+              {linked && <th className="p-3" title="Moulds × cavities per mould (Pattern & Tooling's approved layout, or Part pairing). Not a count of good castings.">Est. pieces*</th>}
             </tr>
           </thead>
           <tbody>
@@ -138,15 +141,16 @@ export default function PartTotals() {
                 <td className="p-3 tabular-nums">{r.last_date}</td>
                 {linked && (() => {
                   const e = est(r);
-                  const c = cav!.cavities[r.part_no.trim().toUpperCase()];
-                  return <td className="p-3 tabular-nums" title={c ? `Patterns: ${c.patterns.join(", ")}` : "No approved layout in Pattern & Tooling"}>{e !== null ? `~${e.toLocaleString()}` : c ? "varies" : "–"}</td>;
+                  const c = info.get(partKey(r.part_no));
+                  const title = c?.source === "pattern" ? `Patterns: ${c.patterns.join(", ")}` : c?.source === "local" ? "Cavities from Part pairing" : "No cavities set for this part";
+                  return <td className="p-3 tabular-nums" title={title}>{e !== null ? `~${e.toLocaleString()}` : c?.source === "pattern" ? "varies" : "–"}</td>;
                 })()}
               </tr>
             ))}
           </tbody>
         </table>
       </Card>
-      {linked && <p className="text-xs text-muted-foreground">* Estimated pieces = moulds × cavities per mould in the part's approved layout (Pattern & Tooling). It is an estimate, not a count of good castings. "varies" means the part is made by layouts with different cavity counts.</p>}
+      {linked && <p className="text-xs text-muted-foreground">* Estimated pieces = moulds × cavities per mould, from the part's approved layout in Pattern & Tooling or, for other parts, from Part pairing. It is an estimate, not a count of good castings. "varies" means the part is made by layouts with different cavity counts.</p>}
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <span className="text-muted-foreground">Showing {rows.length ? cur * pageSize + 1 : 0}–{Math.min(rows.length, (cur + 1) * pageSize)} of {rows.length} part numbers</span>
         <div className="flex items-center gap-2">

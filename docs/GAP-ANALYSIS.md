@@ -268,6 +268,12 @@ The most mature app, with 08. It was built for one plant before the shared kit e
 
 ### Part pairing (already in the live IOTx Mould app, missing here)
 
+> **Status (Dec 2026):** the live app's pairing is now in 06 (Part pairing tab, paired parts picked together in the
+> hourly entry, each part counts every mould of the pair, cavities and estimated pieces, pair-wise totals with a
+> balance gap, `moulds_by_day_pair` and `pairs` reads, `moulds_by_pair` EC2 facts). Pairs come from 03's layouts when
+> linked, else from 06's own list. Still open from the list below: entry by pattern (not by part), a cavity blocked
+> for one day, and the feeds to 10/04/03 per pattern.
+
 A pattern plate often carries two different parts, for example a left-hand and a right-hand bracket, or 2 × A + 2 × B. One mould then gives a fixed set of pieces of each part. What the feature needs:
 - **Entry by pattern, not by part.** The operator picks the pattern (or pair group) running in the hour. The parts and pieces per mould come from 03's approved layout, so nobody types a split.
 - **Pieces per part per hour** = moulds × cavities of that part. It is shown as an *estimate*, like in 10.

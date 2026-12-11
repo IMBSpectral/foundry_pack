@@ -18,6 +18,8 @@ import type { RosterUser } from "@/components/ops/Shifts";
 import { PartMulti } from "@/components/ops/PartPicker";
 import { parseSplit } from "../../../functions/_shared/partmoulds";
 import { decodeParts, encodeParts, labelParts, parsePc, useParts, type PartRef } from "@/lib/parts";
+import { togglePart, usePairing } from "@/lib/pairing";
+import { hourPair } from "../../../functions/_shared/pairing";
 
 export const selectCls = "flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -72,6 +74,7 @@ export default function HourlyEntry({ jump, onJumped }: { jump: { date: string; 
   const [carried, setCarried] = useState<PartRef[]>([]);
   const partsTouched = useRef(false);
   const { parts } = useParts();
+  const pair = usePairing();
   const cause = causes.join("; ");
   const [bdCat, setBdCat] = useState("");
   const [bdSub, setBdSub] = useState("");
@@ -184,7 +187,10 @@ export default function HourlyEntry({ jump, onJumped }: { jump: { date: string; 
   useEffect(() => {
     setCauses((x) => (partChanged ? (x.includes("Pattern change") ? x : [...x, "Pattern change"]) : x.filter((k) => k !== "Pattern change")));
   }, [partChanged]);
-  const multi = rowParts.length > 1;
+  // Parts of one pair were all in every mould: the hour's moulds count in full for each, so no split is asked.
+  const pairCode = hourPair(rowParts.map((p) => p.part_no), pair.pairOf);
+  const pairGroup = pairCode ? pair.pairing.groups.find((g) => g.pair_code === pairCode) : undefined;
+  const multi = rowParts.length > 1 && !pairCode;
   const splitNums = rowParts.map((_, i) => Number(pSplit[i] || 0));
   const allocated = splitNums.reduce((a, b) => a + b, 0);
   const mTotal = Number.isFinite(m) ? m : 0;
@@ -210,8 +216,6 @@ export default function HourlyEntry({ jump, onJumped }: { jump: { date: string; 
       setBdSub("");
     }
   };
-  const toggleIn = (list: PartRef[], p: PartRef): PartRef[] =>
-    list.some((x) => x.part_no === p.part_no && x.part_name === p.part_name) ? list.filter((x) => !(x.part_no === p.part_no && x.part_name === p.part_name)) : [...list, { part_no: p.part_no, part_name: p.part_name }];
 
   const setLunch = async (slots: number[] | null) => {
     setLunchBusy(true);
@@ -369,8 +373,19 @@ export default function HourlyEntry({ jump, onJumped }: { jump: { date: string; 
               <fieldset disabled={!writable || busy} className="space-y-3 disabled:opacity-60">
                 <div className="space-y-1.5">
                   <Label htmlFor="part">Part number / name *</Label>
-                  <PartMulti id="part" parts={parts} value={rowParts} onToggle={(p) => { partsTouched.current = true; setRowParts((l) => toggleIn(l, p)); }} disabled={!writable || busy} />
-                  <p className="text-xs text-muted-foreground">{carried.length ? "Previous part is selected. Change it only if the part changed; Pattern change is then ticked for you." : "Choose one or more parts. They carry over to the next hour."}</p>
+                  <PartMulti id="part" parts={parts} value={rowParts} onToggle={(p) => {
+                    partsTouched.current = true;
+                    const next = togglePart(rowParts, p, pair.pairing, parts, pair.pairOf);
+                    if (next.length > rowParts.length + 1) toast.info(`Paired parts selected together: ${next.slice(rowParts.length).map((x) => x.part_no).join(" + ")}. Enter the total moulds for the pair.`);
+                    setRowParts(next);
+                  }} disabled={!writable || busy} />
+                  <p className="text-xs text-muted-foreground">{carried.length ? "Previous part is selected. Change it only if the part changed; Pattern change is then ticked for you." : "Choose one or more parts. A paired part brings its pair with it. They carry over to the next hour."}</p>
+                  {pairCode && (
+                    <p className="text-xs text-chart-2">
+                      Pair {pairCode}{pairGroup?.patterns.length ? ` (pattern ${pairGroup.patterns.join(", ")})` : ""}: enter the moulds made. Each part counts every mould
+                      {pairGroup && pairGroup.total_cavities !== null ? `; one mould gives ${pairGroup.parts.map((x) => `${x.cavity} × ${x.part_no}`).join(" + ")}` : ""}.
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="moulds">Moulds made</Label>

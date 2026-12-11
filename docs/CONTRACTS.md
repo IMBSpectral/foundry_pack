@@ -94,8 +94,18 @@ another app through the read API names listed here, and must answer its own name
 - `orders`
 
 **06 MOULDING**
-- `moulds_by_day_part` (`from`, `to`): `[{date, part_no, moulds}]`
+- `moulds_by_day_part` (`from`, `to`): `[{date, part_no, moulds}]`. In an hour run by one pair, each part of the pair
+  gets the hour's full moulds (every mould held every part), so these rows must never be added up across parts.
 - `moulds_by_hour` (`date`)
+- `moulds_by_day_pair` (`from`, `to`): `[{date, pair_code, source: "pattern"|"local", moulds, estimated_pieces, parts:[{part_no, cavities, moulds, estimated_pieces}]}]`.
+  `moulds` = moulds made with the whole pair running; `estimated_pieces` = `moulds` × the pair's pieces per mould.
+  Per part, `moulds` covers every hour the part ran that day (together, alone or with another part). Pieces are
+  estimates and `null` when a cavity is unknown. Days a pair didn't run together are left out.
+- `pairs`: `[{pair_code, source, patterns, complete, total_cavities, parts:[{part_no, part_name, cavity}]}]`.
+- **Pairing source.** Parts on an approved 03 layout take its cavities and `pair_group_id` (`PG-<pattern>`); a part
+  on two pair layouts is not auto-paired, and a part whose layouts disagree on cavities has `cavity: null`. Other
+  parts take 06's own pairing list (`part_pairs`; codes like `PR-001`, at most 2 parts, never `PG-`). When 03 is not
+  linked or doesn't answer, only 06's own list is used. Pairing is applied when read, so changing it re-counts past hours.
 
 **08 HEAT** (function `summary`, not `api`)
 - `heats` (`date`): `[{heat_no, date, furnace, grade, status, tapped_at, weight_kg, weight_basis, part_nos, moulds, pieces, missing}]`
@@ -182,7 +192,7 @@ Each app sends only its own keys, for today's production date.
 
 | App | facts |
 |---|---|
-| 06 | `date, moulds_today, moulds_by_hour[], moulds_by_part[]` |
+| 06 | `date, moulds_today, moulds_by_hour[], moulds_by_part[], moulds_by_pair[]` (`{key: pair code, value: moulds together, pieces?: estimated}`; `moulds_by_part` gives each part of a pair the full count) |
 | 08 | `date, heats_today, heats_by_furnace[]`; with 02 linked also `tonnes_today, tonnes_by_furnace[], heats_without_weight_today` (tonnes of the heats whose `weight_kg` is known; the heats left out are counted, not guessed) |
 | 10 | `date, moulds_poured_today, estimated_pieces_today, heats_poured_today, poured_by_part[], poured_by_pair[]` |
 | 04 | `date, planned_moulds_today, orders_open, orders_overdue` |

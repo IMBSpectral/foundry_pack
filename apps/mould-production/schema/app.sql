@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS alerts (id TEXT PRIMARY KEY, user_id TEXT, date TEXT 
 CREATE TABLE IF NOT EXISTS parts (id TEXT PRIMARY KEY, user_id TEXT, customer TEXT, part_no TEXT, part_name TEXT, mould_no TEXT);
 CREATE TABLE IF NOT EXISTS part_moulds (id TEXT PRIMARY KEY, user_id TEXT, part_no TEXT NOT NULL, part_name TEXT, total_moulds INTEGER NOT NULL DEFAULT 0, hours_run INTEGER NOT NULL DEFAULT 0, first_date TEXT, last_date TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS week_offs (id TEXT PRIMARY KEY, user_id TEXT, date TEXT NOT NULL, note TEXT, created_by TEXT);
+-- Part pairing: pieces per mould (cavity) and pair code per part number, for parts on no approved layout in
+-- Pattern & Tooling (whose layouts win when linked). One row per part number; see functions/_shared/pairing.ts.
+CREATE TABLE IF NOT EXISTS part_pairs (id TEXT PRIMARY KEY, user_id TEXT, part_no TEXT NOT NULL, cavity INTEGER NOT NULL DEFAULT 1, pair_code TEXT, updated_by TEXT, updated_at TEXT);
 -- Access: this app works under the signed-in user's own session, and every role, profile, setting and account row
 -- is HMAC-signed (a row edited directly is ignored). So signed-in users can read and write every table; the server
 -- function checks each action against the user's role.
@@ -26,3 +29,4 @@ CREATE TABLE IF NOT EXISTS week_offs (id TEXT PRIMARY KEY, user_id TEXT, date TE
 -- policy: parts read=authenticated write=authenticated
 -- policy: part_moulds read=authenticated write=authenticated
 -- policy: week_offs read=authenticated write=authenticated
+-- policy: part_pairs read=authenticated write=authenticated

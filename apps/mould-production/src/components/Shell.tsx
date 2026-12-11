@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellRing, Bot, CalendarDays, CalendarRange, ClipboardList, Clock, Download, Factory, History, LayoutDashboard, Loader2, LogOut, Boxes, ShieldAlert, ShieldCheck, Sparkles, Target, TrendingDown, Users } from "lucide-react";
+import { Bell, BellRing, Bot, CalendarDays, CalendarRange, ClipboardList, Clock, Download, Factory, History, LayoutDashboard, Link2, Loader2, LogOut, Boxes, ShieldAlert, ShieldCheck, Sparkles, Target, TrendingDown, Users } from "lucide-react";
 import { brand } from "@/brand";
 import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import DataQuality from "@/components/dash/DataQuality";
 import HourlyEntry from "@/components/ops/HourlyEntry";
 import EntryLog from "@/components/ops/EntryLog";
 import PartTotals from "@/components/ops/PartTotals";
+import PartPairing from "@/components/ops/PartPairing";
 import Alerts from "@/components/ops/Alerts";
 import Admin from "@/components/ops/Admin";
 import Plan from "@/components/ops/Plan";
@@ -39,6 +40,7 @@ const TABS = [
   { id: "shifts", label: "Shifts", icon: Users, perm: ["entry.edit"], dash: false },
   { id: "log", label: "Entry log", icon: History, perm: ["entry.log"], dash: false },
   { id: "parts", label: "Moulds per part", icon: Boxes, perm: ["entry.log", "dashboard.view"], dash: false },
+  { id: "pairing", label: "Part pairing", icon: Link2, perm: ["entry.log", "dashboard.view", "entry.edit", "admin.settings"], dash: false },
   { id: "overview", label: "Overview", icon: LayoutDashboard, perm: ["dashboard.view"], dash: true },
   { id: "period", label: "Week / date analysis", icon: CalendarRange, perm: ["dashboard.view"], dash: true },
   { id: "hourly", label: "Hourly", icon: Clock, perm: ["dashboard.view"], dash: true },
@@ -201,6 +203,7 @@ export default function Shell() {
           {cur.id === "alerts" && <Alerts onEnter={goEntry} />}
           {cur.id === "log" && <EntryLog onEdit={goEntry} />}
           {cur.id === "parts" && <PartTotals />}
+          {cur.id === "pairing" && <PartPairing />}
           {cur.id === "admin" && <Admin />}
           {(cur.id === "overview" || cur.id === "hourly") && <div className="mb-4"><FilterBar filter={filter} onChange={setFilter} today={today} /></div>}
           {cur.id === "overview" && <Overview target={target} days={fdays} onPick={pick} />}

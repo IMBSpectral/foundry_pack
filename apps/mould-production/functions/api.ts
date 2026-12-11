@@ -9,8 +9,9 @@ import { addDays, clampSplit, escalationLevel, lunchFor, parseLunchDays, parseSh
 import { sendEmail, sendWhatsApp } from "./_shared/notify.ts";
 import { breakdownSubs } from "./_shared/breakdown.ts";
 import { parseSplit, rebuildPartMoulds } from "./_shared/partmoulds.ts";
-import { cavitiesByPart, mergeParts, patternLayouts, productParts, reachable } from "./_shared/linked.ts";
-import { buildMouldEc2, checkRange, datesInRange, isDate, mouldsByDayPart, mouldsByHour } from "./_shared/summary.ts";
+import { cavitiesByPart, mergeParts, patternLayouts, productParts, reachable, type LinkState } from "./_shared/linked.ts";
+import { buildMouldEc2, checkRange, datesInRange, isDate, mouldsByDayPair, mouldsByDayPart, mouldsByHour } from "./_shared/summary.ts";
+import { cleanCavity, cleanPairCode, hourPair, pairMap, pairProblem, partKey, resolvePairing, toLocalPair, type Pairing } from "./_shared/pairing.ts";
 
 type Row = Record<string, any>;
 type Db = (method: string, table: string, query?: string, body?: unknown) => Promise<any>;
@@ -29,6 +30,23 @@ const hex = (u: Uint8Array) => Array.from(u).map((b) => b.toString(16).padStart(
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Part pairing (functions/_shared/pairing.ts): this app's parts and Product & Engineering's, this app's own
+ * pairing list (part_pairs), and Pattern & Tooling's approved layouts when linked. If Pattern & Tooling is linked
+ * but doesn't answer, only the local list is used and `pattern.error` says why.
+ */
+async function loadPairing(db: Db): Promise<{ pairing: Pairing; pattern: LinkState; known: Set<string> }> {
+  const [local, own, product, pattern] = await Promise.all([
+    db("GET", "parts", "?limit=2000").catch(() => []) as Promise<Row[]>,
+    db("GET", "part_pairs", "?limit=2000").catch(() => []) as Promise<Row[]>,
+    productParts(),
+    patternLayouts(),
+  ]);
+  const known = [...(Array.isArray(local) ? local : []), ...product.parts].map((r) => ({ part_no: String(r.part_no ?? ""), part_name: String(r.part_name ?? ""), customer: String(r.customer ?? "") }));
+  const layouts = pattern.state.linked && !pattern.state.error ? pattern.layouts : null;
+  return { pairing: resolvePairing(known, (Array.isArray(own) ? own : []).map(toLocalPair), layouts), pattern: pattern.state, known: new Set(known.map((k) => partKey(k.part_no))) };
+}
 
 async function sign(secret: string, msg: string) {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -621,6 +639,48 @@ async function handle(action: string, body: Row, user: { id: string; email: stri
       return { ok: true };
     }
 
+    case "pairs.list": {
+      // Everyone who can see entries or part totals sees the pairing (it decides how an hour's moulds are counted).
+      const { pairing, pattern } = await loadPairing(db);
+      return { ...pairing, pattern };
+    }
+
+    case "pairs.save": {
+      // Managers and admins keep the cavities and the pairing for parts that are on no approved layout in Pattern & Tooling.
+      if (!perms.includes("entry.edit") && !perms.includes("admin.settings")) throw fail(403, "Your role doesn't have permission for this.");
+      const part_no = String(body.part_no ?? "").trim().slice(0, 60);
+      if (!part_no) throw fail(400, "Choose the part.");
+      const cavity = cleanCavity(body.cavity ?? 1);
+      if (cavity === null) throw fail(400, "Cavities must be a whole number from 1 to 16.");
+      const pair_code = cleanPairCode(body.pair_code);
+      const { pairing, known } = await loadPairing(db);
+      if (!known.has(partKey(part_no))) throw fail(400, "This part isn't in the parts list. Add it first.");
+      const part = pairing.parts.find((p) => partKey(p.part_no) === partKey(part_no));
+      if (part?.source === "pattern") throw fail(400, `This part's cavities and pair come from Pattern & Tooling (${part.patterns.join(", ")}). Change the layout there.`);
+      const rows = (await db("GET", "part_pairs", "?limit=2000")) as Row[];
+      const problem = pairProblem(rows.map(toLocalPair), part_no, pair_code);
+      if (problem) throw fail(400, problem);
+      const mine = rows.filter((r) => partKey(r.part_no) === partKey(part_no));
+      const row = { part_no: part?.part_no || part_no, cavity, pair_code, updated_by: me.name, updated_at: new Date().toISOString() };
+      if (mine.length) {
+        await db("PATCH", "part_pairs", `?id=eq.${mine[0].id}`, row);
+        for (const extra of mine.slice(1)) await db("DELETE", "part_pairs", `?id=eq.${extra.id}`);
+      } else await db("POST", "part_pairs", "", row);
+      await rebuildPartMoulds(db, pairMap((await loadPairing(db)).pairing));
+      return { ok: true };
+    }
+
+    case "pairs.delete": {
+      // Back to "not paired, cavities unknown". The part itself stays in the parts list.
+      if (!perms.includes("entry.edit") && !perms.includes("admin.settings")) throw fail(403, "Your role doesn't have permission for this.");
+      const part_no = String(body.part_no ?? "").trim();
+      if (!part_no) throw fail(400, "Choose the part.");
+      const rows = (await db("GET", "part_pairs", "?limit=2000")) as Row[];
+      for (const r of rows.filter((x) => partKey(x.part_no) === partKey(part_no))) await db("DELETE", "part_pairs", `?id=eq.${r.id}`);
+      await rebuildPartMoulds(db, pairMap((await loadPairing(db)).pairing));
+      return { ok: true };
+    }
+
     case "parts.delete": {
       need("admin.settings");
       const id = String(body.id ?? "");
@@ -699,10 +759,13 @@ async function handle(action: string, body: Row, user: { id: string; email: stri
       }
       if (!canEdit && slotEndMs(date, slot, off) + 30 * 60000 <= now) throw fail(403, "This hour is locked (more than 30 minutes after it ended). Ask a manager.");
       if (!canEdit && date !== productionDate(now, off)) throw fail(403, "You can only enter the current production day. Ask a manager to back-fill.");
-      // Several parts in the hour: moulds per part are required and must add up to the hour's moulds.
+      // Several parts in the hour: moulds per part are required and must add up to the hour's moulds,
+      // except for the parts of one pair, which were all in every mould (each gets the full count).
       const partCount = (part_no || part_name).split(" | ").map((x) => x.trim()).filter(Boolean).length;
+      const pairOf = pairMap((await loadPairing(db)).pairing);
+      const paired = !!hourPair(part_no.split(" | "), pairOf) && part_no.split(" | ").filter((x) => x.trim()).length === partCount;
       let part_split = "";
-      if (partCount > 1) {
+      if (partCount > 1 && !paired) {
         const sp = parseSplit(body.part_split, partCount, moulds);
         if (!sp) throw fail(400, `Enter moulds for each of the ${partCount} parts. They must add up to ${moulds}.`);
         part_split = JSON.stringify(sp);
@@ -733,7 +796,7 @@ async function handle(action: string, body: Row, user: { id: string; email: stri
       } else {
         await db("POST", "hourly_entries", "", row);
       }
-      await rebuildPartMoulds(db);
+      await rebuildPartMoulds(db, pairOf);
       // Below target: no message goes to the admin. Managers see these hours on the Hourly entry page.
       const shortfall = moulds < target ? { short: target - moulds } : null;
       return { ok: true, shortfall };
@@ -781,6 +844,8 @@ async function partMouldsApi(req: Request, secret: string) {
   }
   const { db } = await systemDb(secret);
   const rows = (await db("GET", "part_moulds", "?limit=5000")) as Row[];
+  const { pairing } = await loadPairing(db);
+  const pairInfo = new Map(pairing.parts.map((p) => [partKey(p.part_no), p]));
   // Customer comes from the master parts list (the same one shown next to the part number in the Entry form).
   const master = ((await db("GET", "parts", "?limit=2000").catch(() => [])) as Row[]);
   const byNoName = new Map<string, string>();
@@ -826,6 +891,10 @@ async function partMouldsApi(req: Request, secret: string) {
         mould_no: String(m.mould_no ?? "").trim(),
         total_moulds: totalByNo.get(no) ?? 0,
         moulds_ready: totalByNo.get(no) ?? 0,
+        // Pieces per mould and pair (Pattern & Tooling's layout, else this app's pairing list); null / "" when unknown.
+        cavity: pairInfo.get(partKey(no))?.cavity ?? null,
+        pair_code: pairInfo.get(partKey(no))?.pair ?? "",
+        pair_source: pairInfo.get(partKey(no))?.source ?? null,
       };
     })
     .sort((a, b) => a.part_no.localeCompare(b.part_no) || a.part_name.localeCompare(b.part_name));
@@ -864,7 +933,22 @@ async function readApi(url: URL, secret: string) {
     const bad = checkRange(from, to);
     if (bad) throw fail(400, bad);
     const { db } = await systemDb(secret);
-    return { v: 1, name, data: mouldsByDayPart(await entriesFor(db, datesInRange(from!, to!))) };
+    const [rows, { pairing }] = await Promise.all([entriesFor(db, datesInRange(from!, to!)), loadPairing(db)]);
+    return { v: 1, name, data: mouldsByDayPart(rows, pairing) };
+  }
+  if (name === "moulds_by_day_pair") {
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
+    const bad = checkRange(from, to);
+    if (bad) throw fail(400, bad);
+    const { db } = await systemDb(secret);
+    const [rows, { pairing }] = await Promise.all([entriesFor(db, datesInRange(from!, to!)), loadPairing(db)]);
+    return { v: 1, name, data: mouldsByDayPair(rows, pairing) };
+  }
+  if (name === "pairs") {
+    const { db } = await systemDb(secret);
+    const { pairing } = await loadPairing(db);
+    return { v: 1, name, data: pairing.groups };
   }
   if (name === "moulds_by_hour") {
     const date = url.searchParams.get("date");
@@ -872,7 +956,7 @@ async function readApi(url: URL, secret: string) {
     const { db } = await systemDb(secret);
     return { v: 1, name, data: mouldsByHour(await entriesFor(db, [date])) };
   }
-  throw fail(404, `Nothing called ${name} can be read here. Use moulds_by_day_part or moulds_by_hour.`);
+  throw fail(404, `Nothing called ${name} can be read here. Use moulds_by_day_part, moulds_by_day_pair, moulds_by_hour or pairs.`);
 }
 
 async function ec2Api(secret: string) {
@@ -882,9 +966,10 @@ async function ec2Api(secret: string) {
   const now = Date.now();
   const tz = num(settings, "tz");
   const date = productionDate(now, tz);
-  const [rows, offs] = await Promise.all([
+  const [rows, offs, pair] = await Promise.all([
     entriesFor(db, [date]),
     db("GET", "week_offs", `?date=eq.${encodeURIComponent(date)}`).catch(() => []) as Promise<Row[]>,
+    loadPairing(db).catch(() => null),
   ]);
   return buildMouldEc2({
     nowMs: now,
@@ -894,6 +979,7 @@ async function ec2Api(secret: string) {
     goLiveMs: Number(settings.go_live) || 0,
     weekOff: Array.isArray(offs) && offs.length > 0,
     rows,
+    pairing: pair?.pairing,
   });
 }
 

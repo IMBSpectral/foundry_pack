@@ -6,7 +6,7 @@ type Row = Record<string, any>;
 
 export interface LinkState { linked: boolean; error: string | null }
 export interface LinkedPart { part_no: string; part_name: string; customer: string }
-export interface Layout { pattern_code: string; layout: { part_no: string; cavities: number }[] }
+export interface Layout { pattern_code: string; pair_group_id?: string | null; layout: { part_no: string; cavities: number }[] }
 export type CavityInfo = { cavities: number; patterns: string[] } | { cavities: null; patterns: string[] };
 
 const key = (s: unknown) => String(s ?? "").trim().toUpperCase();
@@ -64,7 +64,7 @@ export async function patternLayouts(): Promise<{ state: LinkState; layouts: Lay
   if (!isLinked("PATTERN")) return { state: { linked: false, error: null }, layouts: [] };
   try {
     const rows = await read<Row[]>("PATTERN", "patterns");
-    return { state: { linked: true, error: null }, layouts: (rows ?? []).map((r) => ({ pattern_code: String(r.pattern_code), layout: Array.isArray(r.layout) ? r.layout : [] })) };
+    return { state: { linked: true, error: null }, layouts: (rows ?? []).map((r) => ({ pattern_code: String(r.pattern_code), pair_group_id: r.pair_group_id ? String(r.pair_group_id) : null, layout: Array.isArray(r.layout) ? r.layout : [] })) };
   } catch (e) {
     return { state: { linked: true, error: (e as Error).message }, layouts: [] };
   }

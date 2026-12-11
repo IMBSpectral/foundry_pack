@@ -1,3 +1,5 @@
+import { hourPair } from "./pairing.ts";
+
 type Row = Record<string, any>;
 type Db = (method: string, table: string, query?: string, body?: unknown) => Promise<any>;
 
@@ -13,8 +15,12 @@ export function parseSplit(raw: unknown, parts: number, moulds: number): number[
   return nums.reduce((a, b) => a + b, 0) === moulds ? nums : null;
 }
 
-/** Total moulds per part number from hourly entries. An hour with several parts splits its moulds equally (remainder to the first). */
-export function aggregatePartMoulds(rows: Row[]): PartTotal[] {
+/**
+ * Total moulds per part number from hourly entries. An hour with several parts splits its moulds equally (remainder
+ * to the first), unless per-part moulds were recorded. When every part of the hour is in one pair (pairOf: pair code
+ * per part key, see pairing.ts), each part was in every mould, so each gets the hour's full mould count.
+ */
+export function aggregatePartMoulds(rows: Row[], pairOf?: Map<string, string>): PartTotal[] {
   const agg = new Map<string, PartTotal>();
   for (const r of rows) {
     const m = Number(r.moulds) || 0;
@@ -26,11 +32,12 @@ export function aggregatePartMoulds(rows: Row[]): PartTotal[] {
     const base = Math.floor(m / idx.length);
     let extra = m - base * idx.length;
     // Recorded per-part moulds win over the equal split (only when they match the parts and add up to the hour).
-    const rec = idx.length > 1 && idx.length === nos.length ? parseSplit(r.part_split, nos.length, m) : null;
+    const isPair = !!hourPair(idx.map((x) => x.n), pairOf);
+    const rec = !isPair && idx.length > 1 && idx.length === nos.length ? parseSplit(r.part_split, nos.length, m) : null;
     for (const { n, i } of idx) {
       const d = String(r.date);
       const a = agg.get(n) ?? { part_no: n, part_name: names[i] ?? "", total_moulds: 0, hours_run: 0, first_date: d, last_date: d };
-      a.total_moulds += rec ? rec[i] : base + (extra-- > 0 ? 1 : 0);
+      a.total_moulds += isPair ? m : rec ? rec[i] : base + (extra-- > 0 ? 1 : 0);
       a.hours_run += 1;
       if (d < a.first_date) a.first_date = d;
       if (d > a.last_date) a.last_date = d;
@@ -42,9 +49,9 @@ export function aggregatePartMoulds(rows: Row[]): PartTotal[] {
 }
 
 /** Rebuilds the part_moulds table from all hourly entries. */
-export async function rebuildPartMoulds(db: Db) {
+export async function rebuildPartMoulds(db: Db, pairOf?: Map<string, string>) {
   const rows = (await db("GET", "hourly_entries", "?limit=5000")) as Row[];
-  const agg = new Map(aggregatePartMoulds(rows).map((a) => [a.part_no, a]));
+  const agg = new Map(aggregatePartMoulds(rows, pairOf).map((a) => [a.part_no, a]));
   const have = (await db("GET", "part_moulds", "?limit=5000")) as Row[];
   const byNo = new Map(have.map((h) => [String(h.part_no), h]));
   for (const [no, a] of agg) {
