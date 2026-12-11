@@ -14,6 +14,7 @@ export const PAGES = [
   { id: "hourly", label: "Hourly" },
   { id: "losses", label: "Losses" },
   { id: "parts", label: "Heats per part" },
+  { id: "tonnage", label: "Tonnage" },
   { id: "shifts", label: "Shifts" },
   { id: "users", label: "Users & access" },
 ];
@@ -28,6 +29,14 @@ export function allowed(perms: Perm[], role: string | null, page: string, action
   if (!role) return false;
   const p = perms.find((x) => x.role === role && x.page === page);
   return !!p && p[`can_${action}` as const] === 1;
+}
+
+/** Pages added after an install was set up have no rows yet: they follow another page until an Admin sets them. */
+const FOLLOWS: Record<string, string> = { tonnage: "overview" };
+export function allowedPage(perms: Perm[], role: string | null, page: string, action: Action): boolean {
+  const base = FOLLOWS[page];
+  if (base && !perms.some((x) => x.role === role && x.page === page)) return allowed(perms, role, base, action);
+  return allowed(perms, role, page, action);
 }
 
 interface AuthCtx {
@@ -87,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthCtx>(() => ({
     email, role, shift, anyShift: role === "admin" || role === "manager", perms, loading, reload,
-    can: (page, action) => allowed(perms, role, page, action),
+    can: (page, action) => allowedPage(perms, role, page, action),
     signIn: async (e, p) => {
       // Sign-in goes through the server function, which checks the password managed on the Users & access page.
       const s = await cloud.functions.invoke<{ token: string; user: { id: string; email: string } }>("auth", { action: "login", email: e.trim().toLowerCase(), password: p });

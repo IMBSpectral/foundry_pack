@@ -1,8 +1,12 @@
+import { useState } from "react";
 import { Area, Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis, BarChart } from "recharts";
 import { byDay, groupSum, totals } from "@/lib/analytics";
 import { FURNACES, customerOf, partOf, type Entry, type Furnace } from "@/lib/furnace";
 import { ChartCard, Empty, FCOLOR, Kpi, SERIES, axisProps, fmt, tooltipStyle, useSolo } from "./shared";
 import { useDrill } from "./DrillPanel";
+import { useAuth } from "@/lib/auth";
+import { fmtT, notReadyText, useTonnage } from "@/lib/tonnage";
+import TonnageDetail from "./TonnageDetail";
 
 export default function Overview({ entries, days }: { entries: Entry[]; days: string[] }) {
   const { open } = useDrill();
@@ -10,6 +14,12 @@ export default function Overview({ entries, days }: { entries: Entry[]; days: st
   const s2 = useSolo();
   const s3 = useSolo();
   const t = totals(entries);
+  const { can } = useAuth();
+  const showTon = can("tonnage", "read");
+  const ton = useTonnage(entries);
+  const tonWhy = notReadyText(ton);
+  const [tonOpen, setTonOpen] = useState(false);
+  const period = days.length ? (days.length === 1 ? days[0] : `${days[0]} to ${days[days.length - 1]}`) : "";
   const rows = byDay(entries, days);
   let ch = 0;
   let ct = 0;
@@ -24,13 +34,19 @@ export default function Overview({ entries, days }: { entries: Entry[]; days: st
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className={`grid grid-cols-2 gap-3 ${showTon ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
         <Kpi label="Heats produced" value={fmt(t.heats)} sub="click for all entries" onClick={() => open({})} />
+        {showTon && (tonWhy ? (
+          <Kpi label="Total tonnage" value={ton.loaded ? "–" : "…"} sub={ton.loaded ? "not connected: needs Product & Engineering" : "loading part weights"} />
+        ) : (
+          <Kpi label="Total tonnage" value={fmtT(ton.total.primary)} sub={`${fmt(ton.pieces)} pieces · click for details`} onClick={() => setTonOpen(true)} />
+        ))}
         <Kpi label="Target" value={fmt(t.target)} sub="1 heat / furnace / hour" />
         <Kpi label="Achievement" value={`${t.ach.toFixed(1)}%`} tone={t.ach >= 95 ? "good" : t.ach < 85 ? "bad" : undefined} onClick={() => open({ status: "below" })} sub="click: below target" />
         <Kpi label="Best day" value={best ? best.label : "–"} sub={best ? `${best.ach}% · ${best.total} heats` : ""} tone="good" onClick={best ? () => open({ date: best.date }) : undefined} />
         <Kpi label="Worst day" value={worst ? worst.label : "–"} sub={worst ? `${worst.ach}% · ${worst.total} heats` : ""} tone="bad" onClick={worst ? () => open({ date: worst.date }) : undefined} />
       </div>
+      {tonOpen && showTon && !tonWhy && <TonnageDetail t={ton} period={period} onClose={() => setTonOpen(false)} />}
 
       <ChartCard title="Heats per day by furnace" hint="Click a bar segment for that furnace on that day. Click a legend label to show only that furnace, click again to show all.">
         {(h) => (

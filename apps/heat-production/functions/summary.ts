@@ -4,7 +4,10 @@
 // Each is off until its secret is set (503). A wrong key gets 401 after a short delay. Keys are never logged or returned.
 // Data is read with the same internal service identity as functions/auth.ts (derived from ROLE_SIGNING_KEY).
 // Optional: PLANT_TZ_MIN = the plant's offset from UTC in minutes (default 330, India), used to find "today".
+// Optional links (functions/_shared/links.ts): PRODUCT_* (02, part weight and grade) and PATTERN_* (03, cavities).
+// With them each heat carries its grade and weight_kg (moulds × cavities × casting weight); without them both stay null.
 import { buildHeatEc2, DEFAULT_LUNCH, heatsForDate, isDate, parseSlots, productionDate, slotStamps } from "./_shared/heats.ts";
+import { ctxOf, readMasters } from "./_shared/links.ts";
 
 type Row = Record<string, any>;
 const DOMAIN = "app.local"; // same internal accounts as functions/auth.ts
@@ -115,7 +118,8 @@ export default async function (req: Request) {
       const date = url.searchParams.get("date");
       if (!isDate(date)) throw new Fail("date must be written as YYYY-MM-DD.");
       const rest = await serviceDb(req, secret);
-      return json({ v: 1, name, data: heatsForDate(await entriesOfDay(rest, date), date) });
+      const [rows, masters] = await Promise.all([entriesOfDay(rest, date), readMasters()]);
+      return json({ v: 1, name, data: heatsForDate(rows, date, ctxOf(masters)) });
     }
 
     // EC2: all entries and maintenance records are needed for the lining / patching counters (the app itself loads them all too).
@@ -123,13 +127,14 @@ export default async function (req: Request) {
     const now = Date.now();
     const off = tz();
     const date = productionDate(now, off);
-    const [entries, maint, lunchRows] = await Promise.all([
+    const [entries, maint, lunchRows, masters] = await Promise.all([
       rest("heat_entries", "?order=ts.asc&limit=20000"),
       rest("heat_maint", "?order=start.asc&limit=5000"),
       rest("heat_lunch", `?day=eq.${encodeURIComponent(date)}`).catch(() => [] as Row[]),
+      readMasters(),
     ]);
     const lunch = (lunchRows[0] && parseSlots(lunchRows[0].slots)) || DEFAULT_LUNCH;
-    return json(buildHeatEc2({ nowMs: now, tz: off, lunch, entries, maint }));
+    return json(buildHeatEc2({ nowMs: now, tz: off, lunch, entries, maint, ctx: ctxOf(masters) }));
   } catch (e: any) {
     if (e instanceof Fail) return json({ error: e.message }, e.status);
     return json({ error: e?.message ?? "Failed" }, 500);

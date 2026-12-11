@@ -5,6 +5,7 @@ import {
   DEFAULT_LUNCH, FURNACES, LINING_EVERY, LINING_WARN, PATCH_EVERY, PATCH_WARN,
   buildHeatEc2, counters, heatsForDate, productionDate, productionDateOf, slotOf, slotStamps,
 } from "../../functions/_shared/heats";
+import { emptyCtx, fromPatterns, partsFromProduct, type TonCtx } from "../../functions/_shared/tonnage";
 
 // Made-up data. Plant offset 330 min (UTC+5:30); production day starts 07:00 plant time.
 const TZ = 330;
@@ -36,15 +37,40 @@ describe("production day", () => {
 });
 
 describe("heatsForDate", () => {
-  it("lists heats of the production day only, with nulls for fields the app does not record", () => {
+  const none = { grade: null, weight_kg: null, weight_basis: null, part_nos: [], moulds: null, pieces: null, missing: [] };
+  it("lists heats of the production day only; grade and weight are null without Product & Engineering", () => {
     const rows = [e("2026-03-10T08:00", "F3", 1), e("2026-03-10T08:00", "F1", 1), e("2026-03-10T09:00", "F1", 0), e("2026-03-11T02:00", "F3", 1), e("2026-03-10T06:00", "F1", 1)];
     expect(heatsForDate(rows, "2026-03-10")).toEqual([
-      { heat_no: "H-08F1", date: "2026-03-10", furnace: "F1", grade: null, status: "completed", tapped_at: null, weight_kg: null },
-      { heat_no: "H-08F3", date: "2026-03-10", furnace: "F3", grade: null, status: "completed", tapped_at: null, weight_kg: null },
-      { heat_no: "H-02F3", date: "2026-03-10", furnace: "F3", grade: null, status: "completed", tapped_at: null, weight_kg: null },
+      { heat_no: "H-08F1", date: "2026-03-10", furnace: "F1", status: "completed", tapped_at: null, ...none },
+      { heat_no: "H-08F3", date: "2026-03-10", furnace: "F3", status: "completed", tapped_at: null, ...none },
+      { heat_no: "H-02F3", date: "2026-03-10", furnace: "F3", status: "completed", tapped_at: null, ...none },
     ]);
   });
+  it("sends grade and weight from the part masters", () => {
+    const rows = [
+      e("2026-03-10T08:00", "F1", 1, { part_no: "PN-A | PN-B", moulds: 6 }),
+      e("2026-03-10T09:00", "F3", 1, { part_no: "PN-C", moulds: 4 }),
+    ];
+    const r = heatsForDate(rows, "2026-03-10", ctx());
+    expect(r[0]).toMatchObject({ grade: "GRADE-1", weight_kg: 6 * (2 * 5 + 1 * 8), weight_basis: "castings", part_nos: ["PN-A", "PN-B"], moulds: 6, pieces: 18, missing: [] });
+    expect(r[1]).toMatchObject({ grade: "GRADE-2", weight_kg: null, weight_basis: null, moulds: 4, missing: ["PN-C"] });
+  });
 });
+
+// Made-up masters: PN-A and PN-B are made together (2 + 1 cavities); PN-C has no weight.
+function ctx(): TonCtx {
+  const c = emptyCtx();
+  c.parts = partsFromProduct([
+    { part_no: "PN-A", material_code: "GRADE-1", gross_wt: 5 },
+    { part_no: "PN-B", material_code: "GRADE-1", gross_wt: 8 },
+    { part_no: "PN-C", material_code: "GRADE-2", gross_wt: null },
+  ]);
+  Object.assign(c, fromPatterns([
+    { pattern_code: "PT-AB", layout: [{ part_no: "PN-A", cavities: 2 }, { part_no: "PN-B", cavities: 1 }] },
+    { pattern_code: "PT-C", layout: [{ part_no: "PN-C", cavities: 1 }] },
+  ]));
+  return c;
+}
 
 describe("counters", () => {
   it("counts heats since the last lining and since any maintenance", () => {
@@ -96,6 +122,21 @@ describe("buildHeatEc2", () => {
       { text: "F2 lining under way since 2026-03-10 09:15", level: "info" },
     ]);
     expect(r.kpis[3]).toMatchObject({ value: 1, tone: "warn", hint: "F2 lining" });
+  });
+  it("adds tonnage facts and a KPI only when the part masters are linked", () => {
+    const withParts = [
+      e("2026-03-10T07:00", "F1", 1, { part_no: "PN-A | PN-B", moulds: 10 }),
+      e("2026-03-10T07:00", "F3", 1, { part_no: "PN-C", moulds: 2 }),
+    ];
+    const r = buildHeatEc2({ nowMs: now, tz: TZ, lunch: [5], entries: withParts, maint: [], ctx: ctx() });
+    expect(r.facts.tonnes_today).toBe(0.18); // 10 × (2 × 5 + 1 × 8) kg
+    expect(r.facts.tonnes_by_furnace).toEqual([{ key: "F1", value: 0.18 }, { key: "F2", value: 0 }, { key: "F3", value: 0 }, { key: "F4", value: 0 }]);
+    expect(r.facts.heats_without_weight_today).toBe(1);
+    expect(r.kpis[1]).toMatchObject({ label: "Tonnage today", value: 0.18, unit: "t", tone: "warn" });
+    expect(r.alerts).toContainEqual({ text: "1 heat today without a weight. Missing part data for: PN-C", level: "info" });
+    const off = buildHeatEc2({ nowMs: now, tz: TZ, lunch: [5], entries: withParts, maint: [] });
+    expect(off.facts).not.toHaveProperty("tonnes_today");
+    expect(off.kpis.map((k) => k.label)).not.toContain("Tonnage today");
   });
   it("has nothing due before the first hour closes", () => {
     const r = buildHeatEc2({ nowMs: at("2026-03-10", 7, 40), tz: TZ, lunch: [5], entries: [], maint: [] });

@@ -8,18 +8,31 @@
 //   heat_maint:   lining / patching of a furnace: start and end as "YYYY-MM-DDTHH:mm" (end null while it is going on).
 //   heat_lunch:   lunch slots per production day ({ day, slots: "[5]" }); default slot 5 (12:00-13:00).
 // The production day runs 07:00 to 07:00, 24 one-hour slots (slot 0 = 07:00-08:00), as on the entry screen.
+// Grade and weight come from ./tonnage.ts (Product & Engineering and Pattern & Tooling, when linked).
+import { heatTonnage, type TonCtx } from "./tonnage.ts";
 
 type Row = Record<string, any>;
 
 export type Tone = "good" | "warn" | "bad" | "neutral";
 export interface Kpi { label: string; value: number | string; unit?: string; target?: number; tone: Tone; hint?: string }
 export interface Ec2Alert { text: string; level: "info" | "warn" | "bad" }
-export interface HeatRow { heat_no: string | null; date: string; furnace: string; grade: string | null; status: string; tapped_at: string | null; weight_kg: number | null }
+export interface HeatRow {
+  heat_no: string | null; date: string; furnace: string; grade: string | null; status: string; tapped_at: string | null; weight_kg: number | null;
+  /** how weight_kg was found: "castings" = moulds × cavities × casting weight; null when weight_kg is null */
+  weight_basis: "castings" | null;
+  part_nos: string[]; moulds: number | null; pieces: number | null;
+  /** parts of this heat that stopped weight_kg (no weight or grade in 02, no single cavity count in 03) */
+  missing: string[];
+}
 export interface HeatEc2 {
   asOf: string;
   kpis: Kpi[];
   alerts: Ec2Alert[];
-  facts: { date: string; heats_today: number; heats_by_furnace: { key: string; value: number }[] };
+  facts: {
+    date: string; heats_today: number; heats_by_furnace: { key: string; value: number }[];
+    /** only when Product & Engineering is linked; tonnes of the heats with a known weight */
+    tonnes_today?: number; tonnes_by_furnace?: { key: string; value: number }[]; heats_without_weight_today?: number;
+  };
 }
 
 // Same rules as src/lib/furnace.ts (a test keeps them equal).
@@ -86,20 +99,29 @@ export function parseSlots(raw: unknown): number[] | null {
   }
 }
 
-/** Heats made on one production date, in time order. Hours logged with 0 heats are not heats and are left out. */
-export function heatsForDate(rows: Row[], date: string): HeatRow[] {
+/** Heats made on one production date, in time order. Hours logged with 0 heats are not heats and are left out.
+ *  ctx = the tonnage masters (null when Product & Engineering is not linked: grade and weight stay null). */
+export function heatsForDate(rows: Row[], date: string, ctx: TonCtx | null = null): HeatRow[] {
   return rows
     .filter((r) => r.ts && productionDateOf(String(r.ts)) === date && (Number(r.heats) || 0) > 0)
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts)) || String(a.furnace).localeCompare(String(b.furnace)))
-    .map((r) => ({
-      heat_no: String(r.heat_code ?? "").trim() || null,
-      date,
-      furnace: String(r.furnace ?? ""),
-      grade: null, // not recorded by this app
-      status: "completed", // a heat is logged once the hour is over
-      tapped_at: null, // only the hour is recorded, not the tap time
-      weight_kg: null, // not recorded by this app
-    }));
+    .map((r) => {
+      const t = heatTonnage(r as any, ctx);
+      return {
+        heat_no: String(r.heat_code ?? "").trim() || null,
+        date,
+        furnace: String(r.furnace ?? ""),
+        grade: t.grade, // the parts' material code in 02, when they all agree
+        status: "completed", // a heat is logged once the hour is over
+        tapped_at: null, // only the hour is recorded, not the tap time
+        weight_kg: t.weight_kg, // metal in the castings poured from this heat
+        weight_basis: t.weight_kg === null ? null : ("castings" as const),
+        part_nos: String(r.part_no ?? "").split("|").map((p) => p.trim()).filter(Boolean),
+        moulds: t.moulds,
+        pieces: t.pieces,
+        missing: t.missing,
+      };
+    });
 }
 
 /** Heats since the last lining / any maintenance of a furnace. Counting starts at 0 when there is no record yet. */
@@ -115,7 +137,7 @@ export function counters(furnace: string, entries: Row[], maint: Row[]) {
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** The EC2 summary for today's production day. entries/maint: all rows; lunch: today's lunch slots. */
-export function buildHeatEc2(o: { nowMs: number; tz: number; lunch: number[]; entries: Row[]; maint: Row[] }): HeatEc2 {
+export function buildHeatEc2(o: { nowMs: number; tz: number; lunch: number[]; entries: Row[]; maint: Row[]; ctx?: TonCtx | null }): HeatEc2 {
   const date = productionDate(o.nowMs, o.tz);
   const nowStamp = plantStamp(o.nowMs, o.tz);
   const stamps = slotStamps(date);
@@ -186,5 +208,34 @@ export function buildHeatEc2(o: { nowMs: number; tz: number; lunch: number[]; en
   alerts.sort((a, b) => rank[a.level] - rank[b.level]);
 
   const byFurnace = furnaces.map((f) => ({ key: f, value: today.filter((e) => e.furnace === f).reduce((a, e) => a + (Number(e.heats) || 0), 0) }));
-  return { asOf: new Date(o.nowMs).toISOString(), kpis, alerts, facts: { date, heats_today: heatsToday, heats_by_furnace: byFurnace } };
+  const facts: HeatEc2["facts"] = { date, heats_today: heatsToday, heats_by_furnace: byFurnace };
+
+  // Tonnage: only when Product & Engineering is linked. Heats whose weight is not known are counted, not guessed.
+  if (o.ctx) {
+    const heats = heatsForDate(today, date, o.ctx);
+    const kgBy = new Map<string, number>();
+    let unknown = 0;
+    for (const h of heats) {
+      if (h.weight_kg === null) unknown++;
+      else kgBy.set(h.furnace, (kgBy.get(h.furnace) ?? 0) + h.weight_kg);
+    }
+    const t = (kg: number) => Math.round(kg) / 1000;
+    const total = [...kgBy.values()].reduce((a, b) => a + b, 0);
+    facts.tonnes_today = t(total);
+    facts.tonnes_by_furnace = furnaces.map((f) => ({ key: f, value: t(kgBy.get(f) ?? 0) }));
+    facts.heats_without_weight_today = unknown;
+    kpis.splice(1, 0, {
+      label: "Tonnage today",
+      value: t(total),
+      unit: "t",
+      tone: unknown ? "warn" : "neutral",
+      hint: unknown ? `${plural(unknown, "heat")} without a known weight (part weight or cavities missing)` : "Moulds × cavities × casting weight",
+    });
+    if (unknown) {
+      const parts = [...new Set(heats.flatMap((h) => h.missing))].slice(0, 6);
+      alerts.push({ text: `${plural(unknown, "heat")} today without a weight${parts.length ? `. Missing part data for: ${parts.join(", ")}` : " (no moulds logged)"}`, level: "info" });
+      alerts.sort((a, b) => rank[a.level] - rank[b.level]);
+    }
+  }
+  return { asOf: new Date(o.nowMs).toISOString(), kpis, alerts, facts };
 }

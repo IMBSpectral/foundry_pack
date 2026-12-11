@@ -98,7 +98,21 @@ another app through the read API names listed here, and must answer its own name
 - `moulds_by_hour` (`date`)
 
 **08 HEAT** (function `summary`, not `api`)
-- `heats` (`date`): `[{heat_no, date, furnace, grade, status, tapped_at, weight_kg}]`
+- `heats` (`date`): `[{heat_no, date, furnace, grade, status, tapped_at, weight_kg, weight_basis, part_nos, moulds, pieces, missing}]`
+  - `grade`: the material code (02 `parts.material_code`) shared by every part logged on the heat. `null` when 02 is
+    not linked, a part is not an approved 02 part, or the parts have different material codes.
+  - `weight_kg`: kg of metal in the castings poured from the heat = Σ moulds × cavities × casting weight, to 0.1 kg.
+    Casting weight is 02's `gross_wt` (as cast), or `net_wt` when no gross weight is set; cavities come from 03's
+    approved `patterns` layouts. It is an estimate from the castings, not a scale reading of tapped metal (runners,
+    risers that are not in `gross_wt`, pigged and spilled metal are not in it). `null` when 02 or 03 is not linked,
+    or any part of the heat has no weight, no single cavity count (its layouts disagree) or no moulds logged. Never a
+    partial sum.
+  - `weight_basis`: `"castings"` when `weight_kg` is set, else `null`. Kept so a scale reading can be added later.
+  - `part_nos`: the parts logged on the heat. `moulds`: moulds logged (parts made together in one mould, i.e. in one
+    03 layout, count once); `null` when none. `pieces`: moulds × cavities, `null` when a cavity count is unknown.
+  - `missing`: part numbers that kept `weight_kg` at `null` (empty when the masters are not linked).
+  - `tapped_at` stays `null`: the app records the hour, not the tap time. `status` is `"completed"`.
+  - 08 links to 02 (`PRODUCT_*`) and 03 (`PATTERN_*`) for this. Both are optional.
 
 **10 POURING**
 - `pours` (`from`, `to`): `[{pour_id, date, heat_no, furnace, pattern_code, pair_group_id, moulds_poured, moulds_scrapped, lines:[{part_no, cavities, estimated_pieces}]}]`
@@ -169,7 +183,7 @@ Each app sends only its own keys, for today's production date.
 | App | facts |
 |---|---|
 | 06 | `date, moulds_today, moulds_by_hour[], moulds_by_part[]` |
-| 08 | `date, heats_today, heats_by_furnace[]` |
+| 08 | `date, heats_today, heats_by_furnace[]`; with 02 linked also `tonnes_today, tonnes_by_furnace[], heats_without_weight_today` (tonnes of the heats whose `weight_kg` is known; the heats left out are counted, not guessed) |
 | 10 | `date, moulds_poured_today, estimated_pieces_today, heats_poured_today, poured_by_part[], poured_by_pair[]` |
 | 04 | `date, planned_moulds_today, orders_open, orders_overdue` |
 | 01 | `date, customer_orders_open, order_pieces_due_7d` |

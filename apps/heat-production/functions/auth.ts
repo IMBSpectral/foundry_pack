@@ -85,8 +85,8 @@ export default async function (req: Request, ctx: { user: { id: string; email: s
     const ensureDefaults = async () => {
       const have = (await rest("role_permissions?limit=1")).body as any[];
       if (Array.isArray(have) && have.length) return;
-      const pages = ["entry", "furnaces", "log", "overview", "fa", "hourly", "losses", "parts", "shifts", "users"];
-      const reports = new Set(["overview", "fa", "hourly", "losses", "parts"]);
+      const pages = ["entry", "furnaces", "log", "overview", "fa", "hourly", "losses", "parts", "tonnage", "shifts", "users"];
+      const reports = new Set(["overview", "fa", "hourly", "losses", "parts", "tonnage"]);
       const row = (role: string, page: string, c: number, r: number, u: number, d: number) => ({ id: crypto.randomUUID(), role, page, can_create: c, can_read: r, can_update: u, can_delete: d });
       const rows: Record<string, unknown>[] = [];
       for (const pg of pages) {

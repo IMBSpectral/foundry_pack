@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellRing, ClipboardList, Clock, Factory, Flame, History, Hash, LayoutDashboard, LogOut, ShieldCheck, TrendingDown, Users } from "lucide-react";
+import { Bell, BellRing, ClipboardList, Clock, Factory, Flame, History, Hash, LayoutDashboard, LogOut, Scale, ShieldCheck, TrendingDown, Users } from "lucide-react";
 import { brand } from "@/brand";
 import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import Furnaces from "@/components/dash/Furnaces";
 import Hourly from "@/components/dash/Hourly";
 import Losses from "@/components/dash/Losses";
 import PartHeats from "@/components/dash/PartHeats";
+import Tonnage from "@/components/dash/Tonnage";
 import { DrillProvider } from "@/components/dash/DrillPanel";
 
 const TABS = [
@@ -30,6 +31,7 @@ const TABS = [
   { id: "hourly", label: "Hourly", icon: Clock, dash: true },
   { id: "losses", label: "Losses", icon: TrendingDown, dash: true },
   { id: "parts", label: "Heats per part", icon: Hash, dash: true },
+  { id: "tonnage", label: "Tonnage", icon: Scale, dash: true },
   { id: "shifts", label: "Shifts", icon: Users, dash: false },
   { id: "users", label: "Users & access", icon: ShieldCheck, dash: false },
 ];
@@ -130,6 +132,7 @@ export default function Shell() {
           {cur.id === "hourly" && <Hourly entries={entries} days={days} />}
           {cur.id === "losses" && <Losses entries={entries} days={days} />}
           {cur.id === "parts" && <PartHeats entries={entries} />}
+          {cur.id === "tonnage" && <Tonnage entries={entries} days={days} />}
           {cur.id === "shifts" && <Shifts />}
           {cur.id === "users" && <UsersAccess />}
         </main>
