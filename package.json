@@ -1,0 +1,1 @@
+{"name":"foundry-operations-workspace","private":true,"type":"module","scripts":{"build":"python build-frontends.py && node build-worker.mjs","test":"node test-no-roles.mjs"}}

@@ -182,13 +182,11 @@ function Audit() {
 export function AdminPage({ settings }: { settings?: ReactNode }) {
   const { can } = useSession();
   const tabs = [
-    can("admin.users") && { key: "people", label: "People", el: <People /> },
-    can("admin.roles") && { key: "roles", label: "Roles", el: <Roles /> },
     settings && can("admin.settings") && { key: "settings", label: "Settings", el: settings },
     can("admin.audit") && { key: "audit", label: "Audit log", el: <Audit /> },
   ].filter(Boolean) as { key: string; label: string; el: ReactNode }[];
   const [tab, setTab] = useState(tabs[0]?.key);
-  if (!tabs.length) return <p className="text-sm text-muted-foreground">Your role has no admin permissions.</p>;
+  if (!tabs.length) return <p className="text-sm text-muted-foreground">No settings available.</p>;
   return (
     <div className="space-y-4">
       <div className="flex gap-1 border-b">

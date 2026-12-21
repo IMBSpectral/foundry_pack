@@ -35,7 +35,6 @@ export function Shell({ appName, icon, nav, children }: { appName: string; icon:
               <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{(me?.name ?? "?").slice(0, 1).toUpperCase()}</span>
               <span className="hidden text-left sm:block">
                 <span className="block text-xs font-medium leading-tight">{me?.name}</span>
-                <span className="block text-[11px] leading-tight text-muted-foreground">{me?.roleName}</span>
               </span>
             </button>
             {menu && (

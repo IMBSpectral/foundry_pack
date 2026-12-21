@@ -19,14 +19,6 @@ export function printAdminReport(users: { name: string; role: string }[], roles:
   const e2 = Number(settings.esc2 ?? 10);
   const e3 = Number(settings.esc3 ?? 10);
   const sections = [
-    { title: "Users", html: table(["Name", "Role"], users.map((u) => [u.name, roleName(u.role)])) },
-    {
-      title: "Roles & permissions",
-      html: table(
-        ["Permission", ...roles.map((r) => `${r.name} (${users.filter((u) => u.role === r.key).length} users)`)],
-        PERMS.map((p) => [`${p.group}: ${p.label}`, ...roles.map((r) => (r.permissions.includes(p.key) ? "✔" : ""))]),
-      ),
-    },
     {
       title: "Escalation & shifts",
       html: table(
@@ -44,5 +36,5 @@ export function printAdminReport(users: { name: string; role: string }[], roles:
       ),
     },
   ];
-  printSections(sections, "Admin report: users, roles and escalation");
+  printSections(sections, "Production settings and escalation");
 }

@@ -52,7 +52,7 @@ export default function Shifts() {
     <div className="space-y-4">
       <div>
         <h2 className="text-xl font-semibold tracking-tight">Shifts</h2>
-        <p className="text-sm text-muted-foreground">Choose Shift A or B for each person. A supervisor only sees and enters the running hour of their own shift. Admins and managers can enter any hour.</p>
+        <p className="text-sm text-muted-foreground">Choose Shift A or B for scheduling. All workspace visitors can enter any valid production hour.</p>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         {(["A", "B"] as const).map((sh) => (
@@ -60,7 +60,7 @@ export default function Shifts() {
             <h3 className="font-semibold">Shift {sh}</h3>
             <p className="mb-3 text-sm text-muted-foreground">{SHIFT_RANGE[sh]}</p>
             {col(sh).length === 0 ? <p className="text-sm text-muted-foreground">Nobody assigned yet.</p> : (
-              <ul className="space-y-1 text-sm">{col(sh).map((p) => <li key={p.id} className="flex justify-between gap-2"><span className="truncate font-medium">{p.email}</span><span className="capitalize text-muted-foreground">{p.role}</span></li>)}</ul>
+              <ul className="space-y-1 text-sm">{col(sh).map((p) => <li key={p.id} className="flex justify-between gap-2"><span className="truncate font-medium">{p.email}</span></li>)}</ul>
             )}
           </div>
         ))}
@@ -73,7 +73,7 @@ export default function Shifts() {
             <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{p.email}{p.email === me ? " (you)" : ""}</p>
-                <p className="text-xs capitalize text-muted-foreground">{p.role}</p>
+                
               </div>
               <div className="flex items-center gap-1" role="group" aria-label={`Shift for ${p.email}`}>
                 {busy === p.email && <Loader2 className="mr-1 h-4 w-4 animate-spin text-muted-foreground" />}

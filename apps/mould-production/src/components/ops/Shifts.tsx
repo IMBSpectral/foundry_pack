@@ -69,7 +69,7 @@ export default function Shifts() {
                 <p className="mb-3 text-sm text-muted-foreground">{shiftRangeLabel(sh, split)}</p>
                 {col(sh).length === 0 ? <p className="text-sm text-muted-foreground">Nobody assigned yet.</p> : (
                   <ul className="space-y-1 text-sm">
-                    {col(sh).map((u) => <li key={u.uid} className="flex justify-between"><span className="font-medium">{u.name}</span><span className="text-muted-foreground">{u.roleName}</span></li>)}
+                    {col(sh).map((u) => <li key={u.uid} className="flex justify-between"><span className="font-medium">{u.name}</span></li>)}
                   </ul>
                 )}
               </Card>
@@ -83,7 +83,7 @@ export default function Shifts() {
                 <li key={u.uid} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <div>
                     <p className="text-sm font-medium">{u.name}{u.uid === s.me?.uid ? " (you)" : ""}</p>
-                    <p className="text-xs text-muted-foreground">{u.roleName}</p>
+                    
                   </div>
                   <div className="flex items-center gap-1" role="group" aria-label={`Shift for ${u.name}`}>
                     {busy === u.uid && <Loader2 className="mr-1 h-4 w-4 animate-spin text-muted-foreground" />}

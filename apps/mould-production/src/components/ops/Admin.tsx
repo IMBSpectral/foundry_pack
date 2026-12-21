@@ -18,8 +18,6 @@ type U = AdminUser;
 export default function Admin() {
   const s = useSession();
   const tabs = [
-    s.can("admin.users") && { id: "users", label: "Users" },
-    s.can("admin.roles") && { id: "roles", label: "Roles & permissions" },
     s.can("admin.settings") && { id: "esc", label: "Goal, escalation & shifts" },
     s.can("admin.settings") && { id: "parts", label: "Master Part Data" },
   ].filter(Boolean) as { id: string; label: string }[];
@@ -37,7 +35,7 @@ export default function Admin() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Admin</h2>
-          <p className="text-sm text-muted-foreground">Every change here is checked on the server against your role.</p>
+          <p className="text-sm text-muted-foreground">Configure production settings and master data.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => printAdminReport(users, s.roles, s.settings)}><Download className="mr-1.5 h-4 w-4" />Download PDF</Button>
       </div>

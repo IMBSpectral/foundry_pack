@@ -33,11 +33,10 @@ const TABS = [
   { id: "parts", label: "Heats per part", icon: Hash, dash: true },
   { id: "tonnage", label: "Tonnage", icon: Scale, dash: true },
   { id: "shifts", label: "Shifts", icon: Users, dash: false },
-  { id: "users", label: "Users & access", icon: ShieldCheck, dash: false },
 ];
 
 export default function Shell() {
-  const { data, alerts, now } = useStore();
+  const { data, alerts, now, baselineReady, sharedReady } = useStore();
   const { email, role, can, signOut } = useAuth();
   const tabs = TABS.filter((t) => can(t.id, "read"));
   const [tab, setTab] = useState("overview");
@@ -62,8 +61,8 @@ export default function Shell() {
   const entries = useMemo(() => data.entries.filter((e) => dayOf(e.ts) >= days[0] && dayOf(e.ts) <= days[days.length - 1]), [data.entries, days]);
   const cur = tabs.find((t) => t.id === tab) ?? tabs[0];
   const preset = (n: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() - n + 1);
+    const d = new Date(now.getTime());
+    d.setUTCDate(d.getUTCDate() - n + 1);
     setFrom(dayKey(d));
     setTo(today);
   };
@@ -72,6 +71,7 @@ export default function Shell() {
   return (
     <DrillProvider>
       <div className="min-h-screen">
+        {(!baselineReady || !sharedReady) && <div role="alert" className="bg-amber-100 p-3 text-sm font-medium text-amber-950">{!sharedReady ? "Live melting data unavailable, incomplete or refreshing. Do not rely on displayed records until reconciled." : "Furnace opening counters are not verified. Counter-based alerts are disabled; use approved maintenance records."}</div>}
         <header className="bg-sidebar text-sidebar-foreground">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-center gap-3">
@@ -82,12 +82,12 @@ export default function Shell() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs opacity-80"><span className="rounded bg-white/15 px-1.5 py-0.5 font-medium capitalize">{role}</span> {email}</span>
+              <span className="text-xs opacity-80">Demo workspace</span>
               <InstallButton />
               <Button size="sm" variant="secondary" onClick={signOut}><LogOut className="mr-1.5 h-4 w-4" />Sign out</Button>
               {notifOk && <Button size="sm" variant="secondary" onClick={() => Notification.requestPermission().then(() => toast.success("Notifications updated"))}><BellRing className="mr-1.5 h-4 w-4" />Enable notifications</Button>}
               {can("furnaces", "read") && <button onClick={() => setTab("furnaces")} className="relative flex h-9 items-center gap-1.5 rounded-md bg-white/10 px-3 text-sm hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${alerts.length} furnace alerts`}>
-                <Bell className="h-4 w-4" />{alerts.length} alert{alerts.length === 1 ? "" : "s"}
+                <Bell className="h-4 w-4" />{baselineReady && sharedReady ? `${alerts.length} alert${alerts.length === 1 ? "" : "s"}` : "Alerts unavailable"}
               </button>}
             </div>
           </div>

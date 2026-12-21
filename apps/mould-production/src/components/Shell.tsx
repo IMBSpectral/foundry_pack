@@ -142,8 +142,8 @@ export default function Shell() {
   if (!cur) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-sm">Your role ({s.me?.roleName}) has no pages yet. Ask an admin to give it permissions.</p>
         <InstallButton />
+        <p className="text-sm">Reopen this module from the Foundry dashboard.</p>
         <Button variant="outline" onClick={s.signOut}>Sign out</Button>
       </div>
     );
@@ -179,7 +179,6 @@ export default function Shell() {
             <div className="flex items-center gap-2 border-l pl-3">
               <div className="text-right leading-tight">
                 <p className="text-sm font-medium">{s.me?.name}</p>
-                <p className="text-xs text-muted-foreground">{s.me?.roleName}</p>
               </div>
               <Button size="icon" variant="ghost" aria-label="Sign out" onClick={s.signOut}><LogOut className="h-4 w-4" /></Button>
             </div>
