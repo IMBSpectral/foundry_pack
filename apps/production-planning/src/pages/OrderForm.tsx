@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/kit/cloud";
 import { Badge, Button, ErrorText, Field, Input, Modal, Select, Textarea, useAction } from "@/kit/ui";
 import { mouldsNeeded, PRIORITIES, PRIORITY_LABEL, ROUTE_LABELS } from "@/lib/model";
@@ -36,19 +36,28 @@ export function OrderForm({ open, initial, onClose, onSaved }: { open: boolean; 
   const [opts, setOpts] = useState<Options>();
   const save = useAction();
   const editing = !!initial?.order_id;
+  const patternChoice=useRef(false);
 
   useEffect(() => {
-    if (open) setV(initial ?? emptyOrder());
+    if (open) {patternChoice.current=!!initial?.pattern_code;setOpts(undefined);setV(initial ?? emptyOrder());}
   }, [open, initial]);
 
   useEffect(() => {
     if (!open) return;
+    let current=true;
+    const partNo=v.part_no.trim();
     const t = setTimeout(() => {
-      api<Options>("part.options", { part_no: v.part_no.trim() })
-        .then(setOpts)
-        .catch(() => setOpts(undefined));
+      api<Options>("part.options", { part_no: partNo })
+        .then(next=>{
+          if(!current)return;setOpts(next);
+          const eligible=next.layouts.filter(l=>l.condition==="available"||l.condition==="in_use");
+          if(!editing&&!patternChoice.current&&next.patternsState.connected&&!next.patternsState.error&&eligible.length===1){
+            setV(prev=>prev.part_no.trim()===partNo&&!prev.pattern_code?{...prev,pattern_code:eligible[0].pattern_code}:prev);
+          }
+        })
+        .catch(() => {if(current)setOpts(undefined);});
     }, 300);
-    return () => clearTimeout(t);
+    return () => {current=false;clearTimeout(t);};
   }, [open, v.part_no]);
 
   const patternLinked = !!opts?.patternsState.connected;
@@ -88,7 +97,7 @@ export function OrderForm({ open, initial, onClose, onSaved }: { open: boolean; 
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Part number">
-          <Input list="pp-parts" value={v.part_no} disabled={editing} onChange={(e) => setV({ ...v, part_no: e.target.value, pattern_code: "" })} placeholder="e.g. PN-100" />
+          <Input list="pp-parts" value={v.part_no} disabled={editing} onChange={(e) => {patternChoice.current=false;setOpts(undefined);setV({ ...v, part_no: e.target.value, pattern_code: "" });}} placeholder="e.g. PN-100" />
           <datalist id="pp-parts">{opts?.parts.map((p) => <option key={p.part_no} value={p.part_no}>{p.description}</option>)}</datalist>
         </Field>
         <Field label="Customer"><Input value={v.customer} onChange={(e) => setV({ ...v, customer: e.target.value })} /></Field>
@@ -100,8 +109,8 @@ export function OrderForm({ open, initial, onClose, onSaved }: { open: boolean; 
           </Select>
         </Field>
         {patternLinked ? (
-          <Field label="Pattern" hint={opts?.layouts.length ? "Approved layouts in Pattern & Tooling that make this part." : v.part_no ? "No approved layout in Pattern & Tooling makes this part." : "Enter the part first."}>
-            <Select value={v.pattern_code} onChange={(e) => setV({ ...v, pattern_code: e.target.value })}>
+          <Field label="Pattern" hint={opts?.layouts.length ? "Approved layouts for this part. A single available layout is preselected; confirm it before saving." : v.part_no ? "No approved layout in Pattern & Tooling makes this part." : "Enter the part first."}>
+            <Select value={v.pattern_code} onChange={(e) => {patternChoice.current=true;setV({ ...v, pattern_code: e.target.value });}}>
               <option value="">Choose later</option>
               {opts?.layouts.map((l) => (
                 <option key={l.pattern_code} value={l.pattern_code}>
@@ -112,7 +121,7 @@ export function OrderForm({ open, initial, onClose, onSaved }: { open: boolean; 
           </Field>
         ) : (
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Pattern" hint="Pattern & Tooling isn't connected: type it in."><Input value={v.pattern_code} onChange={(e) => setV({ ...v, pattern_code: e.target.value })} /></Field>
+            <Field label="Pattern" hint="Pattern & Tooling isn't connected: type it in."><Input value={v.pattern_code} onChange={(e) => {patternChoice.current=true;setV({ ...v, pattern_code: e.target.value });}} /></Field>
             <Field label="Cavities for this part"><Input inputMode="numeric" value={v.cavities} onChange={(e) => setV({ ...v, cavities: e.target.value })} /></Field>
           </div>
         )}

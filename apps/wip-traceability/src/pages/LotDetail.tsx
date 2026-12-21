@@ -108,7 +108,7 @@ export function LotDetail() {
                 ]}
               />
               <p className="mt-2 text-xs text-muted-foreground">
-                In WIP: {g.wip.toLocaleString()} piece(s){g.wip_stage ? ` (latest at ${stageName(g.wip_stage).toLowerCase()})` : ""} · finished goods stock {g.fg_available} · dispatched / used from FG {g.dispatched}
+                In WIP: {g.wip.toLocaleString()} piece(s){g.wip_stage ? ` (latest at ${stageName(g.wip_stage).toLowerCase()})` : ""} · FG on hand {g.fg_on_hand} · reserved {g.fg_reserved} · ready {g.fg_available} · approved adjustments {g.fg_adjusted === null ? "unknown" : g.fg_adjusted > 0 ? "+" + g.fg_adjusted : g.fg_adjusted} · dispatched {g.dispatched}{!g.fg_accounting_complete ? " (confirmed only; refresh needed)" : ""}
               </p>
             </Card>
           </div>

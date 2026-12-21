@@ -104,8 +104,10 @@ export type Fettle = { record_id: string; date: string; lot_id: string; part_no:
 export type Batch = { batch_id: string; date: string; furnace?: string; cycle?: string; status: string; lots: { lot_id: string; part_no: string; pieces: number }[]; treated_pieces?: number };
 export type Insp = { inspection_id: string; date: string; lot_id: string; part_no: string; stage: string; pieces_inspected: number; accepted: number; rejected: number; rework: number; disposition: string };
 export type MJob = { job_id: string; date: string; lot_id: string; part_no: string; pieces_in: number; machined_ok: number; rejected: number; outsourced_to: string | null; status: string };
-/** pieces: on hand; received: pieces received into the lot (Dispatch sends it; older versions don't). */
-export type Fg = { fg_lot_id: string; part_no: string; pieces: number; available: number; inspection_id: string; received?: number };
+/** v1: pieces = on hand; available = unreserved ready stock. Additive movement fields are optional for old snapshots. */
+export type Fg = { fg_lot_id: string; part_no: string; pieces: number; available: number; inspection_id: string; received?: number; adjusted?: number; dispatched?: number; reserved?: number; on_hand?: number };
+/** Never infer dispatch from missing stock: adjustment and reservation are distinct movements. */
+export const hasFgMovements = (f: Fg) => [f.received, f.adjusted, f.dispatched, f.reserved, f.on_hand].every((n) => typeof n === "number" && Number.isFinite(n));
 /** Pieces that came into an FG lot: received when Dispatch sends it, otherwise the pieces on hand. */
 export const fgIn = (f: Fg) => n0(f.received ?? f.pieces);
 export type Disp = { dispatch_id: string; date: string; customer_id?: string; order_id?: string; part_no: string; pieces: number; vehicle?: string; invoice_no?: string; fg_lot_id?: string; lot_id?: string };
@@ -173,7 +175,12 @@ export type Genealogy = {
   flags: string[];
   wip: number;
   wip_stage: Stage | null;
+  /** Stock physically present, draft reservations, and ready stock are separate. */
+  fg_on_hand: number;
+  fg_reserved: number;
   fg_available: number;
+  fg_adjusted: number | null;
+  fg_accounting_complete: boolean;
   dispatched: number;
   /** The furthest stage reached. */
   stage: Stage | null;
@@ -308,11 +315,29 @@ export function genealogy(lotIdIn: string, idx: Index, today: string): Genealogy
     const r = done ? num(j.rejected) : null;
     push({ stage: "machining", ref: j.job_id, date: j.date, pieces_in: i, pieces_out: o, rejected: r, status: j.status, note: j.outsourced_to ? `at ${j.outsourced_to}` : "in-house", flags: done ? [...overIn(i, o), ...lost(i, o, r)] : [] });
   }
-  for (const f of fg) {
-    const p = fgIn(f);
-    const a = Math.min(p, Math.max(0, n0(f.available)));
-    push({ stage: "fg", ref: f.fg_lot_id, date: idx.inspById.get(key(f.inspection_id))?.date ?? "", pieces_in: p, pieces_out: p - a, rejected: null, note: `${a} in stock`, flags: n0(f.available) > p ? [`${n0(f.available) - p} more available than received`] : [] });
-  }
+  const fgMovements = fg.map((f) => {
+    const received = fgIn(f);
+    const onHand = n0(f.on_hand ?? f.pieces);
+    const available = Math.max(0, n0(f.available));
+    const reserved = n0(f.reserved ?? Math.max(0, onHand - available));
+    const complete = hasFgMovements(f);
+    // A legacy cached row can report physical stock, but its missing movement totals
+    // cannot be inferred. Count only confirmed dispatch records explicitly tied to it.
+    const linked = disp.filter((d) => key(d.fg_lot_id) === key(f.fg_lot_id)).reduce((s, d) => s + n0(d.pieces), 0);
+    const shipped = complete ? n0(f.dispatched) : linked;
+    const adjusted = complete ? n0(f.adjusted) : null;
+    const flags: string[] = [];
+    if (complete) {
+      if (received + n0(adjusted) - shipped !== onHand) flags.push("Finished-goods on-hand balance does not match receipts + adjustments − shipments");
+      if (onHand - reserved !== available || onHand < 0 || reserved < 0 || shipped < 0 || received < 0) flags.push("Finished-goods availability or movement totals are inconsistent");
+      if (linked > shipped) flags.push(`${linked} confirmed dispatch pieces exceed the FG ledger's ${shipped} shipped pieces; refresh sources`);
+    } else {
+      flags.push("Older FG snapshot lacks movement totals; refresh to verify all shipments and adjustments");
+    }
+    const note = [`${onHand} on hand`, `${reserved} reserved`, `${available} ready`, adjusted === null ? "adjustments unknown" : `adjustment ${adjusted > 0 ? "+" : ""}${adjusted}`, complete ? `${shipped} dispatched` : `${shipped} confirmed from linked records`].join(" · ");
+    push({ stage: "fg", ref: f.fg_lot_id, date: idx.inspById.get(key(f.inspection_id))?.date ?? "", pieces_in: received, pieces_out: shipped, rejected: null, note, flags });
+    return { onHand, available, reserved, shipped, adjusted, complete };
+  });
   for (const d of disp) push({ stage: "dispatch", ref: d.dispatch_id, date: d.date, pieces_in: n0(d.pieces), pieces_out: n0(d.pieces), rejected: null, note: d.invoice_no ? `invoice ${d.invoice_no}` : undefined });
   records.sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || a.date.localeCompare(b.date) || a.ref.localeCompare(b.ref));
 
@@ -341,10 +366,13 @@ export function genealogy(lotIdIn: string, idx: Index, today: string): Genealogy
     if (next && next.pieces_in > t.pieces_out) t.flags.push(`${STAGE_LABEL[next.stage]} took ${next.pieces_in} but only ${t.pieces_out} came out of ${STAGE_LABEL[t.stage].toLowerCase()}`);
     t.waiting = t.stage === "fg" ? 0 : Math.max(0, t.pieces_out - t.taken_by_next);
   }
-  const dispatchedFromFg = totals.find((t) => t.stage === "fg")?.pieces_out ?? 0;
+  const dispatchedFromFg = fgMovements.reduce((s, f) => s + f.shipped, 0);
   const dispTotal = records.filter((r) => r.stage === "dispatch").reduce((s, r) => s + n0(r.pieces_in), 0);
+  const complete = fgMovements.every((f) => f.complete);
   const flags = totals.flatMap((t) => t.flags);
-  if (dispTotal > 0 && dispTotal > dispatchedFromFg && totals.some((t) => t.stage === "fg")) flags.push(`${dispTotal} dispatched but only ${dispatchedFromFg} left finished goods`);
+  // Dispatch read rows are date-limited but the FG ledger is cumulative. A smaller
+  // history is normal; larger confirmed history means the source copies disagree.
+  if (complete && fg.length && dispTotal > dispatchedFromFg) flags.push(`${dispTotal} confirmed dispatch pieces exceed the FG ledger's ${dispatchedFromFg} shipped pieces; refresh sources`);
   const wipByStage = totals.filter((t) => WIP_STAGES.includes(t.stage)).map((t) => ({ stage: t.stage, pieces: t.waiting + t.in_process }));
   const wip = wipByStage.reduce((s, w) => s + w.pieces, 0);
   const lastWip = [...wipByStage].reverse().find((w) => w.pieces > 0);
@@ -364,8 +392,12 @@ export function genealogy(lotIdIn: string, idx: Index, today: string): Genealogy
     flags,
     wip,
     wip_stage: lastWip?.stage ?? null,
-    fg_available: fg.reduce((s, f) => s + Math.min(fgIn(f), Math.max(0, n0(f.available))), 0),
-    dispatched: Math.max(dispatchedFromFg, dispTotal),
+    fg_on_hand: fgMovements.reduce((s, f) => s + f.onHand, 0),
+    fg_reserved: fgMovements.reduce((s, f) => s + f.reserved, 0),
+    fg_available: fgMovements.reduce((s, f) => s + f.available, 0),
+    fg_adjusted: complete ? fgMovements.reduce((s, f) => s + n0(f.adjusted), 0) : null,
+    fg_accounting_complete: complete && (fg.length > 0 || dispTotal === 0),
+    dispatched: complete && fg.length ? dispatchedFromFg : Math.max(dispatchedFromFg, dispTotal),
     stage: furthest,
   };
 }
@@ -459,8 +491,8 @@ export function search(qIn: string, idx: Index, today: string): { lots: LotSumma
       }
     if (!linked) {
       // The dispatch doesn't say which FG lot it came from: offer the lots of that part that reached finished goods.
-      for (const [lk, fgs] of idx.fg) if (fgs.some((f) => key(f.part_no) === key(d.part_no) && fgIn(f) - n0(f.available) > 0)) add(idx.lotIds.get(lk) ?? lk, `part ${d.part_no} (dispatch ${d.dispatch_id}, matched by part only)`);
-      note = `Dispatch ${d.dispatch_id} (${d.pieces} × ${d.part_no} on ${d.date}) doesn't name its FG lot, so these are the lots of the same part that have pieces gone from finished goods.`;
+      for (const [lk, fgs] of idx.fg) if (fgs.some((f) => key(f.part_no) === key(d.part_no) && (hasFgMovements(f) ? n0(f.dispatched) > 0 : fgIn(f) > n0(f.pieces)))) add(idx.lotIds.get(lk) ?? lk, `part ${d.part_no} (dispatch ${d.dispatch_id}, matched by part only)`);
+      note = `Dispatch ${d.dispatch_id} (${d.pieces} × ${d.part_no} on ${d.date}) doesn't name its FG lot, so these are candidate lots of the same part with recorded shipments or a legacy stock change; no shipment can be attributed by part alone.`;
     }
   }
   if (!hits.size && Q.length >= 3) for (const [kk, id] of idx.lotIds) if (kk.includes(Q)) add(id, "lot");

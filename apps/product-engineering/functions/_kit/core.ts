@@ -423,14 +423,20 @@ export function serve(def: ModuleDef) {
     if (!EMAIL_RE.test(email)) throw fail(401, "The suite sign-in link isn't valid.");
     const db = await systemDb(secret);
     const acc = await findAccount(db, secret, email);
-    if (acc) return sessionFor(secret, acc);
     const w = await loadWorld(db, secret);
     await seed(db, secret, w);
+    const assignedRole = text(p.role) || "admin";
+    if (assignedRole !== "admin" && !def.roles.some(r => r.key === assignedRole)) throw fail(403, "Invalid assigned role.");
+    if (acc) {
+      const profile = w.profiles.get(acc.uid);
+      if (profile?.role !== assignedRole) await putProfile(db, secret, w, acc.uid, profile?.name || text(p.name, 60) || email, assignedRole);
+      return sessionFor(secret, acc);
+    }
     const pl = await newPlatformAccount(secret);
     const pw = crypto.randomUUID() + crypto.randomUUID();
     const name = text(p.name, 60) || email.split("@")[0];
-    await createAccount(db, secret, w, { uid: pl.user.id, alias: pl.alias, email, password: pw, name, role: "admin" });
-    await writeAudit(db, secret, { uid: pl.user.id, name, role: "admin" }, "auth.sso.created", email);
+    await createAccount(db, secret, w, { uid: pl.user.id, alias: pl.alias, email, password: pw, name, role: assignedRole });
+    await writeAudit(db, secret, { uid: pl.user.id, name, role: assignedRole }, "auth.sso.created", email);
     return { token: pl.token, user: pl.user };
   }
 

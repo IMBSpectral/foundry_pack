@@ -75,7 +75,7 @@ export function LotTable({ rows, onRow, empty }: { rows: Lot[]; onRow?: (l: Lot)
         { key: "recovered", label: "Recovered", className: "text-right", render: (r) => dash(r.recovered) },
         { key: "stage", label: "Furthest stage", render: (r) => stageName(r.stage) },
         { key: "wip", label: "In WIP", className: "text-right", render: (r) => (r.wip ? <span title={stageName(r.wip_stage)}>{r.wip.toLocaleString()}</span> : "0") },
-        { key: "fg_available", label: "FG stock", className: "text-right" },
+        { key: "fg_available", label: "FG ready", className: "text-right" },
         { key: "dispatched", label: "Dispatched", className: "text-right" },
         {
           key: "flags",

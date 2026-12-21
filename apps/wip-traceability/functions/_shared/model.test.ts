@@ -26,7 +26,7 @@ function snap(): Snapshot {
       { job_id: "MJ-20261206-001", date: "2026-12-06", lot_id: "CL-20261201-001", part_no: "PN-1001", pieces_in: 30, machined_ok: 0, rejected: 0, outsourced_to: "Acme Machining", status: "sent" },
     ],
     // Dispatch's shape: 58 received, 40 dispatched, so 18 on hand (pieces) and 18 available.
-    fg: [{ fg_lot_id: "FG-20261207-001", part_no: "PN-1001", pieces: 18, available: 18, received: 58, inspection_id: "IL-20261204-001" }],
+    fg: [{ fg_lot_id: "FG-20261207-001", part_no: "PN-1001", pieces: 18, available: 18, received: 58, adjusted: 0, dispatched: 40, reserved: 0, on_hand: 18, inspection_id: "IL-20261204-001" }],
     dispatches: [{ dispatch_id: "DN-2026-0007", date: "2026-12-08", part_no: "PN-1001", pieces: 40 }],
   };
 }
@@ -130,7 +130,7 @@ describe("search", () => {
   });
   it("traces an FG lot dispatched in full (nothing on hand) to its lot, with no flags", () => {
     const s = snap();
-    s.fg = [{ fg_lot_id: "FG-20261207-001", part_no: "PN-1001", pieces: 0, available: 0, received: 58, inspection_id: "IL-20261204-001" }];
+    s.fg = [{ fg_lot_id: "FG-20261207-001", part_no: "PN-1001", pieces: 0, available: 0, received: 58, adjusted: 0, dispatched: 58, reserved: 0, on_hand: 0, inspection_id: "IL-20261204-001" }];
     s.dispatches = [{ dispatch_id: "DN-2026-0007", date: "2026-12-08", part_no: "PN-1001", pieces: 58, fg_lot_id: "FG-20261207-001" }];
     const i = indexSnapshot(s);
     expect(search("DN-2026-0007", i, TODAY).lots[0].matched).toBe("dispatch DN-2026-0007");
@@ -149,5 +149,68 @@ describe("basics", () => {
     expect(windows("2026-01-01", "2026-12-10").length).toBe(4);
     expect(() => cleanCode("", "Lot")).toThrow(/required/);
     expect(toCsv([{ a: "@x" }], [{ key: "a", label: "A" }])).toBe("A\r\n'@x\r\n");
+  });
+});
+
+describe("FG reconciliation — receipt, adjustments, reservations and confirmed dispatch", () => {
+  const fgId = "FG-20261207-001";
+  const lotId = "CL-20261201-001";
+  const movement = (adjusted: number, dispatched: number, reserved: number) => {
+    const s = snap();
+    const received = 58;
+    const on_hand = received + adjusted - dispatched;
+    s.fg = [{ fg_lot_id: fgId, part_no: "PN-1001", pieces: on_hand, available: on_hand - reserved, received, adjusted, dispatched, reserved, on_hand, inspection_id: "IL-20261204-001" }];
+    s.dispatches = dispatched ? [{ dispatch_id: "DN-2026-0007", date: "2026-12-08", part_no: "PN-1001", pieces: dispatched, fg_lot_id: fgId }] : [];
+    return s;
+  };
+  it.each([
+    [1, 8, 0, 51, 51],
+    [-2, 8, 0, 48, 48],
+    [3, 0, 0, 61, 61],
+    [0, 0, 12, 58, 46],
+    [1, 8, 4, 51, 47],
+    [1, 0, 0, 59, 59],
+    [-58, 0, 0, 0, 0],
+    [0, 58, 0, 0, 0],
+  ])("adjusted %i, shipped %i, reserved %i gives on hand %i and ready %i", (adjusted, shipped, reserved, onHand, ready) => {
+    const g = genealogy(lotId, indexSnapshot(movement(adjusted, shipped, reserved)), TODAY);
+    expect(g).toMatchObject({ fg_on_hand: onHand, fg_reserved: reserved, fg_adjusted: adjusted, fg_available: ready, dispatched: shipped, fg_accounting_complete: true });
+    expect(g.records.find((r) => r.stage === "fg")).toMatchObject({ pieces_in: 58, pieces_out: shipped });
+    expect(g.flags).toEqual([]);
+  });
+  it("does not double-count several dispatches or multiple FG lots", () => {
+    const s = movement(3, 8, 2);
+    s.fg![0] = { ...s.fg![0], received: 30, on_hand: 25, pieces: 25, available: 23 };
+    s.fg!.push({ ...s.fg![0], fg_lot_id: "FG-2", received: 28, adjusted: -2, dispatched: 5, reserved: 1, on_hand: 21, pieces: 21, available: 20 });
+    s.dispatches = [
+      { dispatch_id: "DN-1", date: TODAY, part_no: "PN-1001", fg_lot_id: fgId, pieces: 5 },
+      { dispatch_id: "DN-2", date: TODAY, part_no: "PN-1001", fg_lot_id: fgId, pieces: 3 },
+      { dispatch_id: "DN-2", date: TODAY, part_no: "PN-1001", fg_lot_id: "FG-2", pieces: 5 },
+    ];
+    const g = genealogy(lotId, indexSnapshot(s), TODAY);
+    expect(g).toMatchObject({ dispatched: 13, fg_adjusted: 1, fg_reserved: 3, fg_on_hand: 46, fg_available: 43, flags: [] });
+  });
+  it("uses the cumulative ledger when dated dispatch history is missing", () => {
+    const s = movement(-2, 8, 0);
+    s.dispatches = [];
+    expect(genealogy(lotId, indexSnapshot(s), TODAY)).toMatchObject({ dispatched: 8, flags: [] });
+  });
+  it("marks legacy cache incomplete instead of inventing shipments from corrections", () => {
+    const s = movement(-2, 8, 0);
+    s.fg = [{ fg_lot_id: fgId, part_no: "PN-1001", pieces: 48, available: 48, received: 58, inspection_id: "IL-20261204-001" }];
+    const g = genealogy(lotId, indexSnapshot(s), TODAY);
+    expect(g).toMatchObject({ dispatched: 8, fg_available: 48, fg_adjusted: null, fg_accounting_complete: false });
+    expect(g.flags.join(" ")).toMatch(/Older FG snapshot/);
+    s.dispatches = [];
+    expect(genealogy(lotId, indexSnapshot(s), TODAY).dispatched).toBe(0);
+  });
+  it("flags genuine ledger or linked dispatch discrepancies, not legitimate adjustments", () => {
+    const s = movement(1, 8, 0);
+    s.fg![0].on_hand = 50;
+    s.dispatches![0].pieces = 9;
+    const g = genealogy(lotId, indexSnapshot(s), TODAY);
+    expect(g.dispatched).toBe(8);
+    expect(g.flags.join(" ")).toMatch(/on-hand balance/);
+    expect(g.flags.join(" ")).toMatch(/exceed the FG ledger/);
   });
 });

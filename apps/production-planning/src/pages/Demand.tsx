@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/kit/cloud";
 import { useSession } from "@/kit/session";
@@ -96,13 +96,47 @@ function ImportCsv({ open, onClose, onDone }: { open: boolean; onClose: () => vo
   );
 }
 
-/** Customer demand and pending requirements. Entry by hand or CSV (Customer & Order isn't linked yet). */
+type SalesLine = { id:string; order_id:string; line:number; customer:string; part_no:string; qty:number; due_date:string; priority:string; note:string; state:"ready"|"imported"|"review"; reason:string };
+type SalesPreview = { lines:SalesLine[]; prior:{id:string;status:string;note:string;reason:string}[] };
+function ImportSales({ open, onClose, onDone }: {open:boolean;onClose:()=>void;onDone:()=>void}) {
+  const [data,setData]=useState<SalesPreview>(); const [selected,setSelected]=useState<string[]>([]); const act=useAction();
+  const refresh=()=>void act.run(async()=>{
+    const r=await api<SalesPreview>("demand.sales_preview");
+    setData(r);setSelected(r.lines.filter(l=>l.state==="ready").slice(0,200).map(l=>l.id));
+  });
+  useEffect(()=>{if(open){setData(undefined);setSelected([]);refresh();}},[open]);
+  return <Modal open={open} wide title="Bring in approved sales orders" onClose={onClose}
+    footer={<><Button tone="outline" onClick={onClose}>Cancel</Button>
+      <Button disabled={act.busy||!selected.length} onClick={()=>void act.run(async()=>{
+        const r=await api<{added:number;skipped:number}>("demand.sales_import",{ids:selected});
+        toast.success(`${r.added} demand line(s) added. ${r.skipped} skipped.`);onDone();
+      })}>Import {selected.length} selected</Button></>}>
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">Customer, part, outstanding quantity and due date come from approved sales order lines. Existing demand is never overwritten. Review any changed or potentially duplicated line before planning.</p>
+      <ErrorText>{act.error}</ErrorText>
+      {act.busy&&!data&&<p className="text-sm">Checking current order and dispatch balances…</p>}
+      {data&&<><div className="flex flex-wrap gap-2 items-center"><Badge>{data.lines.filter(l=>l.state==="ready").length} ready</Badge><Badge>{data.lines.filter(l=>l.state==="imported").length} already imported</Badge><Badge tone="warn">{data.lines.filter(l=>l.state==="review").length+data.prior.length} need review</Badge><Button size="sm" tone="outline" disabled={act.busy} onClick={refresh}>Refresh</Button></div>
+      <Table rows={data.lines} empty="No outstanding approved order lines." cols={[
+        {key:"select",label:"Import",render:l=><input type="checkbox" aria-label={`Import ${l.order_id} line ${l.line}`} disabled={l.state!=="ready"||act.busy} checked={selected.includes(l.id)} onChange={e=>setSelected(x=>e.target.checked?[...x,l.id].slice(0,200):x.filter(id=>id!==l.id))}/>},
+        {key:"order",label:"Sales order",render:l=><span className="font-medium">{l.order_id} / {l.line}</span>},
+        {key:"customer",label:"Customer"}, {key:"part_no",label:"Part"}, {key:"qty",label:"Outstanding pcs"}, {key:"due_date",label:"Due"},
+        {key:"state",label:"Status",render:l=><div className="text-xs"><Badge tone={l.state==="review"?"warn":undefined}>{l.state==="ready"?"Ready":l.state==="review"?"Review":"Imported"}</Badge>{l.reason&&<p className="mt-1">{l.reason}</p>}</div>}
+      ]}/>
+      {data.prior.length>0&&<div className="rounded border p-3"><p className="font-medium text-sm">Previously imported lines to review</p>{data.prior.slice(0,50).map(l=><p key={l.id} className="text-xs mt-2">{l.note||l.id}: {l.reason}</p>)}</div>}</>}
+    </div>
+  </Modal>
+}
+
+/** Customer demand from approved sales, manual entry or CSV. */
 export function Demand({ onMakeOrder }: { onMakeOrder: (d: DemandRow) => void }) {
   const { can } = useSession();
   const [rows, setRows] = useState<DemandRow[]>([]);
   const [status, setStatus] = useState("open");
   const [edit, setEdit] = useState<Edit>();
   const [importing, setImporting] = useState(false);
+  const [params,setParams]=useSearchParams();
+  const [salesImport, setSalesImport] = useState(params.get("sales")==="1" && can("demand.edit"));
+  const closeSales=()=>{setSalesImport(false);if(params.has("sales")){const next=new URLSearchParams(params);next.delete("sales");setParams(next,{replace:true});}};
   const [cancelling, setCancelling] = useState<DemandRow>();
   const [why, setWhy] = useState("");
   const load = useAction();
@@ -116,7 +150,8 @@ export function Demand({ onMakeOrder }: { onMakeOrder: (d: DemandRow) => void })
       title="Customer demand"
       actions={
         editable && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => setSalesImport(true)}>Import approved sales</Button>
             <Button size="sm" tone="outline" onClick={() => setImporting(true)}>Import CSV</Button>
             <Button size="sm" onClick={() => setEdit({ customer: "", part_no: "", qty: "", due_date: "", note: "" })}>Add demand</Button>
           </div>
@@ -130,7 +165,7 @@ export function Demand({ onMakeOrder }: { onMakeOrder: (d: DemandRow) => void })
           <option value="cancelled">Cancelled</option>
           <option value="all">All</option>
         </Select>
-        <span className="text-xs text-muted-foreground">Customer & Order isn't part of this suite yet, so demand is entered here or imported.</span>
+        <span className="text-xs text-muted-foreground">Use approved sales lines first. Manual entry and CSV are available for independent requirements.</span>
       </div>
       <ErrorText>{load.error}</ErrorText>
       <ErrorText>{act.error}</ErrorText>
@@ -143,7 +178,7 @@ export function Demand({ onMakeOrder }: { onMakeOrder: (d: DemandRow) => void })
           { key: "qty", label: "Pieces", className: "text-right", render: (r) => r.qty.toLocaleString() },
           { key: "due_date", label: "Due", className: "whitespace-nowrap", render: (r) => <span className={r.overdue ? "font-medium text-red-700" : ""}>{fmtDay(r.due_date)}{r.overdue && <> <Badge tone="bad">Overdue</Badge></>}</span> },
           { key: "note", label: "Note", render: (r) => <span className="text-xs">{r.note}</span> },
-          { key: "source", label: "From", render: (r) => <Badge>{r.source === "csv" ? "CSV" : "Manual"}</Badge> },
+          { key: "source", label: "From", render: (r) => <Badge>{r.source === "sales" ? "Sales order" : r.source === "csv" ? "CSV" : "Manual"}</Badge> },
           {
             key: "act",
             label: "",
@@ -204,6 +239,7 @@ export function Demand({ onMakeOrder }: { onMakeOrder: (d: DemandRow) => void })
         <Field label="Reason"><Input value={why} onChange={(e) => setWhy(e.target.value)} autoFocus /></Field>
       </Modal>
 
+      <ImportSales open={salesImport} onClose={closeSales} onDone={() => { closeSales(); void refresh(); }} />
       <ImportCsv open={importing} onClose={() => setImporting(false)} onDone={() => { setImporting(false); void refresh(); }} />
     </Card>
   );

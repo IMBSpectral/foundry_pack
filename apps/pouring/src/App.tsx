@@ -37,7 +37,7 @@ export default function App() {
   return (
     <SessionProvider>
       <Toaster richColors position="top-right" />
-      <BrowserRouter>
+      <BrowserRouter basename="/modules/pouring">
         <Gate />
       </BrowserRouter>
     </SessionProvider>

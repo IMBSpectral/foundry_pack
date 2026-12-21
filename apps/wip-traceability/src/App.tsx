@@ -40,7 +40,7 @@ export default function App() {
   return (
     <SessionProvider>
       <Toaster richColors position="top-right" />
-      <BrowserRouter>
+      <BrowserRouter basename="/modules/wip-traceability">
         <Gate />
       </BrowserRouter>
     </SessionProvider>

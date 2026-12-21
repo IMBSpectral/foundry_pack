@@ -88,6 +88,31 @@ async function partsMap(db: Db, maxAgeMs?: number) {
   return { map, state };
 }
 
+// Stable source identifier: the sales module owns order ID and line number.
+// Never guess which unrelated manual demand was meant to satisfy a sales line.
+async function salesDemandPreview(db: Db) {
+  const linked = await readModule<Row[]>("CUSTOMER", "open_orders", { fresh_balance: "1" });
+  if (!Array.isArray(linked)) throw fail(409, "Customer & Order is not connected.");
+  const existing = await all(db, "demand");
+  const production = await all(db, "orders");
+  const byId = new Map(existing.map(d => [String(d.id), d]));
+  const lines = linked.flatMap(r => {
+    if (!/^SO-[A-Z0-9-]+$/i.test(String(r.order_id)) || !Number.isSafeInteger(Number(r.line)) || Number(r.line) <= 0 || !Number.isSafeInteger(Number(r.balance)) || Number(r.balance) <= 0 || r.dispatched == null) return [];
+    const id = "sales-" + String(r.order_id).toUpperCase() + "-" + Number(r.line);
+    const d = cleanDemand({customer:r.customer_name, part_no:r.part_no, qty:r.balance, due_date:r.due_date, note: `${r.order_id} · line ${r.line} · approved sales order`});
+    const old = byId.get(id);
+    const similar = (o: Row) => String(o.customer ?? "").trim().toLowerCase() === d.customer.toLowerCase() && keyOf(o.part_no) === keyOf(d.part_no) && o.status !== "cancelled" && o.status !== "closed";
+    const changed = old && (old.source !== "sales" || keyOf(old.part_no) !== keyOf(d.part_no) || Number(old.qty) !== d.qty || old.due_date !== d.due_date || old.customer !== d.customer);
+    const overlap = !old && (existing.some(o => o.source !== "sales" && similar(o)) || production.some(o => !o.demand_id && similar(o)));
+    const state = old ? (changed || old.status === "cancelled" ? "review" : "imported") : overlap ? "review" : "ready";
+    const reason = changed ? "Sales line or outstanding quantity changed. Review original demand/order; not overwritten." : old?.status === "cancelled" ? "Previously cancelled. Review before planning." : old ? "Already imported (" + old.status + ")" : overlap ? "Similar manual demand or production order exists. Review to avoid double planning." : "";
+    return [{ id, order_id:String(r.order_id), line:Number(r.line), ...d, priority:r.priority, state, reason }];
+  });
+  const current = new Set(lines.map(x=>x.id));
+  const prior = existing.filter(d=>d.source==="sales" && !current.has(String(d.id)) && d.status!=="cancelled").map(d=>({id:String(d.id), status:d.status, note:d.note, reason:"Source line is no longer outstanding/approved. Review existing demand or production order."}));
+  return {lines, prior};
+}
+
 // ---------------- orders ----------------
 function orderOut(r: Row, today: string) {
   const cavities = Number(r.cavities) || 0;
@@ -244,6 +269,36 @@ const actions: Record<string, (c: Ctx, b: Row) => Promise<unknown>> = {
         .map((d) => ({ id: d.id, customer: d.customer, part_no: d.part_no, qty: Number(d.qty), due_date: d.due_date, note: d.note ?? "", status: d.status, order_id: d.order_id ?? null, source: d.source ?? "manual", overdue: d.status === "open" && d.due_date < today, created_at: d.created_at }))
         .sort((a, b) => (a.due_date === b.due_date ? a.customer.localeCompare(b.customer) : a.due_date < b.due_date ? -1 : 1)),
     };
+  },
+
+  // Import approved, still-outstanding sales order lines without retyping. Sales remains
+  // the owner of the commercial record; planning retains control of production quantities.
+  async "demand.sales_preview"(c, b) {
+    c.need("demand.edit");
+    return await salesDemandPreview(c.db);
+  },
+
+  async "demand.sales_import"(c, b) {
+    c.need("demand.edit");
+    if (!Array.isArray(b.ids) || b.ids.length > 200 || b.ids.some((x: unknown) => typeof x !== "string")) throw fail(400, "Select up to 200 sales lines.");
+    const selected = new Set<string>(b.ids);
+    const preview = await salesDemandPreview(c.db);
+    const eligible = preview.lines.filter(r => r.state === "ready" && selected.has(r.id));
+    let added = 0;
+    const at = now();
+    for (const r of eligible) {
+      const d = cleanDemand({ customer: r.customer, part_no: r.part_no, qty: r.qty, due_date: r.due_date, note: r.note });
+      try {
+        await c.db("POST", "demand", "", { id: r.id, ...d, part_key: keyOf(d.part_no), status: "open", source: "sales", created_at: at, created_by: c.me.name, updated_at: at, updated_by: c.me.name });
+        await c.audit("demand.sales_import", r.order_id + " / " + r.line, { ...d, source_order: r.order_id, source_line: r.line });
+        added++;
+      } catch (e) {
+        // Stable primary key makes double-clicks / concurrent imports idempotent.
+        const have = (await c.db("GET", "demand", `?id=eq.${q(r.id)}`)) as Row[];
+        if (!have.length || have[0].source !== "sales") throw e;
+      }
+    }
+    return { added, skipped: selected.size - added };
   },
 
   async "demand.create"(c, b) {

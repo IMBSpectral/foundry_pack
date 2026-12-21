@@ -25,6 +25,7 @@ import {
   emptySnapshot,
   genealogy,
   genealogyOut,
+  hasFgMovements,
   indexSnapshot,
   key,
   LIMITS,
@@ -129,7 +130,7 @@ const anyLink = () => SOURCES.some((s) => !!process.env[`${s.prefix}_URL`]);
 /** The copy, refreshed first when it has never been made. */
 async function snapshot(db: Db, settings: Record<string, string>) {
   let c = await loadCache(db);
-  if (!c.lastTried && anyLink()) {
+  if (anyLink() && (!c.lastTried || (c.snap.fg?.some((f) => !hasFgMovements(f)) && isStale(c.lastTried, settings)))) {
     await syncAll(db, settings);
     c = await loadCache(db);
   }

@@ -42,7 +42,7 @@ export default function App() {
   return (
     <SessionProvider>
       <Toaster richColors position="top-right" />
-      <BrowserRouter>
+      <BrowserRouter basename="/modules/production-planning">
         <Gate />
       </BrowserRouter>
     </SessionProvider>

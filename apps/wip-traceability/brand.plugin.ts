@@ -26,23 +26,25 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").repl
 export function brandPlugin(brand: Brand): Plugin {
   const title = brand.company ? `${brand.appName} · ${brand.company}` : brand.appName;
   const type = brand.icon.endsWith(".svg") ? "image/svg+xml" : "image/png";
-  const manifest = JSON.stringify({
+  let manifest: string;
+  const makeManifest = (base: string) => JSON.stringify({
     name: title,
     short_name: brand.shortName,
     description: brand.description,
-    start_url: "/",
-    scope: "/",
+    start_url: base,
+    scope: base,
     display: "standalone",
     background_color: brand.backgroundColor,
     theme_color: brand.themeColor,
     icons: [
-      { src: brand.icon, sizes: "any", type, purpose: "any" },
-      { src: brand.icon, sizes: "any", type, purpose: "maskable" },
+      { src: /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(brand.icon) ? brand.icon : base + brand.icon.replace(/^\/+/, ""), sizes: "any", type, purpose: "any" },
+      { src: /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(brand.icon) ? brand.icon : base + brand.icon.replace(/^\/+/, ""), sizes: "any", type, purpose: "maskable" },
     ],
   }, null, 2);
   const values: Record<string, string> = { ...brand, title, iconType: type } as Record<string, string>;
   return {
     name: "brand",
+    configResolved(config) { manifest = makeManifest(config.base); },
     config: () => ({ define: { __BRAND__: JSON.stringify({ ...brand, title }) } }),
     // "pre": fill the placeholders before Vite parses the links in index.html.
     transformIndexHtml: { order: "pre", handler: (html) => html.replace(/%BRAND\.(\w+)%/g, (_, k: string) => esc(values[k] ?? "")) },

@@ -57,7 +57,7 @@ export function Lots() {
         { key: "stage", label: "Furthest stage", value: (r) => stageName(r.stage) },
         { key: "wip", label: "Pieces in WIP" },
         { key: "wip_stage", label: "WIP waiting at", value: (r) => stageName(r.wip_stage) },
-        { key: "fg_available", label: "FG stock" },
+        { key: "fg_available", label: "FG ready" },
         { key: "dispatched", label: "Dispatched / used from FG" },
         { key: "flags", label: "Problems", value: (r) => r.flags.join("; ") },
         { key: "watched", label: "On watch", value: (r) => (r.watched ? "yes" : "") },

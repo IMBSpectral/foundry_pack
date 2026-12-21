@@ -1,0 +1,402 @@
+[
+  {
+    "id": 1,
+    "title": "Sand temperature variation"
+  },
+  {
+    "id": 2,
+    "title": "Unstable compactability"
+  },
+  {
+    "id": 3,
+    "title": "Mould cracking"
+  },
+  {
+    "id": 4,
+    "title": "Mould collapse"
+  },
+  {
+    "id": 5,
+    "title": "Sand shortage"
+  },
+  {
+    "id": 6,
+    "title": "Sand spillage"
+  },
+  {
+    "id": 7,
+    "title": "Excess sand fines"
+  },
+  {
+    "id": 8,
+    "title": "Sand loss as dust"
+  },
+  {
+    "id": 9,
+    "title": "Mould separation damage"
+  },
+  {
+    "id": 10,
+    "title": "Variable mould quality"
+  },
+  {
+    "id": 11,
+    "title": "Molten metal shortage"
+  },
+  {
+    "id": 12,
+    "title": "Phosphorus variation"
+  },
+  {
+    "id": 13,
+    "title": "Carbon equivalent variation"
+  },
+  {
+    "id": 14,
+    "title": "Liquidus temperature variation"
+  },
+  {
+    "id": 15,
+    "title": "Pouring temperature variation"
+  },
+  {
+    "id": 16,
+    "title": "Poor metal flowability"
+  },
+  {
+    "id": 17,
+    "title": "Batch and line mismatch"
+  },
+  {
+    "id": 18,
+    "title": "Crane contention"
+  },
+  {
+    "id": 19,
+    "title": "Ladle availability constraints"
+  },
+  {
+    "id": 20,
+    "title": "Furnace holding delays"
+  },
+  {
+    "id": 21,
+    "title": "Gas bubbles"
+  },
+  {
+    "id": 22,
+    "title": "Sand inclusions"
+  },
+  {
+    "id": 23,
+    "title": "Shrinkage porosity"
+  },
+  {
+    "id": 24,
+    "title": "Cold run"
+  },
+  {
+    "id": 25,
+    "title": "Hot tears"
+  },
+  {
+    "id": 26,
+    "title": "Sand drop"
+  },
+  {
+    "id": 27,
+    "title": "Non-metallic inclusions"
+  },
+  {
+    "id": 28,
+    "title": "Dimensional nonconformity"
+  },
+  {
+    "id": 29,
+    "title": "Overweight castings"
+  },
+  {
+    "id": 30,
+    "title": "Poor surface finish"
+  },
+  {
+    "id": 31,
+    "title": "High rejection rates"
+  },
+  {
+    "id": 32,
+    "title": "Monthly rejection spikes"
+  },
+  {
+    "id": 33,
+    "title": "Persistent defects despite automation"
+  },
+  {
+    "id": 34,
+    "title": "Combined defect classification"
+  },
+  {
+    "id": 35,
+    "title": "Limited inspection time"
+  },
+  {
+    "id": 36,
+    "title": "Limited metallurgical expertise"
+  },
+  {
+    "id": 37,
+    "title": "Uncertain defect causes"
+  },
+  {
+    "id": 38,
+    "title": "Incomplete individual traceability"
+  },
+  {
+    "id": 39,
+    "title": "Missing pouring timestamps"
+  },
+  {
+    "id": 40,
+    "title": "Daily aggregated rejection records"
+  },
+  {
+    "id": 41,
+    "title": "Lengthy manual planning"
+  },
+  {
+    "id": 42,
+    "title": "Dependence on expert planners"
+  },
+  {
+    "id": 43,
+    "title": "Multi-product scheduling complexity"
+  },
+  {
+    "id": 44,
+    "title": "Lot-size constraints"
+  },
+  {
+    "id": 45,
+    "title": "Uneven production loading"
+  },
+  {
+    "id": 46,
+    "title": "Process-specific scheduling restrictions"
+  },
+  {
+    "id": 47,
+    "title": "Delivery versus energy trade-offs"
+  },
+  {
+    "id": 48,
+    "title": "Production horizon uncertainty"
+  },
+  {
+    "id": 49,
+    "title": "Incomplete scheduling data"
+  },
+  {
+    "id": 50,
+    "title": "Electricity cost exposure"
+  },
+  {
+    "id": 51,
+    "title": "Fettling bottleneck"
+  },
+  {
+    "id": 52,
+    "title": "Excessive work in progress"
+  },
+  {
+    "id": 53,
+    "title": "Long inter-operation waiting"
+  },
+  {
+    "id": 54,
+    "title": "Long transport distances"
+  },
+  {
+    "id": 55,
+    "title": "Repeated manual handling"
+  },
+  {
+    "id": 56,
+    "title": "Low value-adding time"
+  },
+  {
+    "id": 57,
+    "title": "Unbalanced finishing workloads"
+  },
+  {
+    "id": 58,
+    "title": "Excessive fettling effort"
+  },
+  {
+    "id": 59,
+    "title": "Restricted throughput"
+  },
+  {
+    "id": 60,
+    "title": "Delayed dispatch readiness"
+  },
+  {
+    "id": 61,
+    "title": "Unexpected breakdowns"
+  },
+  {
+    "id": 62,
+    "title": "Low foundry equipment effectiveness"
+  },
+  {
+    "id": 63,
+    "title": "Low machining equipment effectiveness"
+  },
+  {
+    "id": 64,
+    "title": "Induction equipment downtime"
+  },
+  {
+    "id": 65,
+    "title": "Capacitor failures"
+  },
+  {
+    "id": 66,
+    "title": "Recurring conveyor failures"
+  },
+  {
+    "id": 67,
+    "title": "Unclear breakdown causes"
+  },
+  {
+    "id": 68,
+    "title": "Temporary repairs"
+  },
+  {
+    "id": 69,
+    "title": "Unprogrammed maintenance"
+  },
+  {
+    "id": 70,
+    "title": "Long repair interruptions"
+  },
+  {
+    "id": 71,
+    "title": "Unknown maintenance workload"
+  },
+  {
+    "id": 72,
+    "title": "Missed lubrication schedules"
+  },
+  {
+    "id": 73,
+    "title": "Delayed oil changes"
+  },
+  {
+    "id": 74,
+    "title": "Unrecognized lubricant leaks"
+  },
+  {
+    "id": 75,
+    "title": "Unsuitable lubricant selection"
+  },
+  {
+    "id": 76,
+    "title": "Absent oil analysis"
+  },
+  {
+    "id": 77,
+    "title": "Unused project spares"
+  },
+  {
+    "id": 78,
+    "title": "Unused shutdown spares"
+  },
+  {
+    "id": 79,
+    "title": "High-value contingency stock"
+  },
+  {
+    "id": 80,
+    "title": "Spare deterioration and pilferage"
+  },
+  {
+    "id": 81,
+    "title": "Excess compressed air capacity"
+  },
+  {
+    "id": 82,
+    "title": "Unreliable compressed air supply"
+  },
+  {
+    "id": 83,
+    "title": "High melting energy demand"
+  },
+  {
+    "id": 84,
+    "title": "Peak-period electricity exposure"
+  },
+  {
+    "id": 85,
+    "title": "Remelting rejected castings"
+  },
+  {
+    "id": 86,
+    "title": "Heat treatment energy demand"
+  },
+  {
+    "id": 87,
+    "title": "Combustion emissions"
+  },
+  {
+    "id": 88,
+    "title": "Non-operational extraction fans"
+  },
+  {
+    "id": 89,
+    "title": "Inadequate exhaust air cleaning"
+  },
+  {
+    "id": 90,
+    "title": "Sand disposal burden"
+  },
+  {
+    "id": 91,
+    "title": "Raw material price pressure"
+  },
+  {
+    "id": 92,
+    "title": "Import competition"
+  },
+  {
+    "id": 93,
+    "title": "Small-order complexity"
+  },
+  {
+    "id": 94,
+    "title": "Revenue loss from rejected output"
+  },
+  {
+    "id": 95,
+    "title": "Working capital trapped in WIP"
+  },
+  {
+    "id": 96,
+    "title": "Working capital trapped in spares"
+  },
+  {
+    "id": 97,
+    "title": "Lost output from breakdowns"
+  },
+  {
+    "id": 98,
+    "title": "Higher operating cost from downtime"
+  },
+  {
+    "id": 99,
+    "title": "Customer service deterioration"
+  },
+  {
+    "id": 100,
+    "title": "Fragmented production evidence"
+  }
+]

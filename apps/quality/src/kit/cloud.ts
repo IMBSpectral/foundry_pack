@@ -3,7 +3,7 @@
 // Set per client in .env. There is deliberately no default: a copy must never talk to another client's database.
 const URL: string = import.meta.env.VITE_FORGE_CLOUD_URL ?? "";
 const ANON_KEY: string = import.meta.env.VITE_FORGE_CLOUD_ANON_KEY ?? "";
-const TOKEN_KEY = "forge-cloud-session";
+const TOKEN_KEY = "forge-cloud-session-quality";
 
 export type User = { id: string; email: string };
 type Session = { token: string; user: User };

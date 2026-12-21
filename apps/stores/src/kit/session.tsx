@@ -23,7 +23,7 @@ interface Ctx {
 }
 
 const SessionCtx = createContext<Ctx | null>(null);
-const SUITE_FLAG = "kit-from-suite";
+const SUITE_FLAG = "kit-from-suite-stores";
 
 /** Take #sso=<token> out of the address (so it isn't kept in history) and sign in with it. */
 async function suiteToken() {
